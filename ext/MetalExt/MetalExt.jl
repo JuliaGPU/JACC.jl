@@ -2,9 +2,9 @@ module MetalExt
 
 using JACC, Metal
 
+const MetalTag = Type{MetalBackend}
 JACC.get_backend(::Val{:metal}) = MetalBackend()
 JACC.get_backend_type(::Val{:metal}) = MetalBackend
-const MetalTag = Type{MetalBackend}
 
 include("array.jl")
 
@@ -529,5 +529,7 @@ end
 JACC._array(::MetalTag, x::Metal.MtlArray) = x
 JACC.array(backend::MetalTag, x::Base.Array) = JACC._array(backend, x)
 JACC.array(::MetalTag, x::Metal.MtlArray) = x
+
+include("experimental/experimental.jl")
 
 end # module MetalExt
