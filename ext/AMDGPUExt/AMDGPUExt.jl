@@ -126,8 +126,8 @@ end
 end
 
 # Generic launcher used for the swapped-axes fallback (uncoalesced, last resort).
-function parallel_for(
-        indexer::TI, f, (m, N), (M, N), x...; name = nothing) where {TI}
+function _parallel_for(
+        indexer::TI, f, (m, n), (M, N), x...; name = nothing) where {TI}
     kargs = _kernel_args(indexer, (M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu_MN, kargs, name)
     config = AMDGPU.launch_configuration(kernel; shmem = shmem_size)
