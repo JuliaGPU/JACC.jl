@@ -7,7 +7,9 @@ import Atomix: @atomic
 include("preferences.jl")
 
 get_backend(backend::Symbol) = get_backend(Val(backend))
-get_backend_type(backend::Symbol) = get_backend(Val(backend))
+get_backend(backend::AbstractString) = get_backend(Symbol(backend))
+get_backend_type(backend::Symbol) = get_backend_type(Val(backend))
+get_backend_type(backend::AbstractString) = get_backend_type(Symbol(backend))
 
 @inline default_backend() = get_backend(_backend_dispatchable)
 @inline default_backend_type() = get_backend_type(_backend_dispatchable)
