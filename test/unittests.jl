@@ -27,6 +27,11 @@ macro skipped_testset(name, reason)
     end
 end
 
+@testset "backend" begin
+    @test JACC.get_backend(JACC.backend) == JACC.default_backend()
+    @test JACC.get_backend_type(JACC.backend) == JACC.default_backend_type()
+end
+
 @testset "array" begin
     # zeros
     N = 10
