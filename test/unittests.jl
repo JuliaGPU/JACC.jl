@@ -341,6 +341,26 @@ end
     C_expected = Float32(2.0) .* ones(Float32, N, N, N)
     @test JACC.to_host(C)≈C_expected rtol=1e-5
 
+    # A launch bound: the result is the same, whatever the backend does with it
+    a = JACC.zeros(Float32, 1000)
+    JACC.parallel_for(JACC.launch_spec(; maxthreads = 64), 1000, a) do i, a
+        @inbounds a[i] = i
+    end
+    @test JACC.to_host(a) == Float32.(1:1000)
+    C = JACC.zeros(Float32, N, N)
+    JACC.parallel_for(JACC.launch_spec(; maxthreads = 64), (N, N),
+        (i, j, C) -> begin
+            @inbounds C[i, j] = i + j
+        end, C)
+    @test JACC.to_host(C) == Float32[i + j for i in 1:N, j in 1:N]
+    C = JACC.zeros(Float32, 20, 20, 20)
+    JACC.parallel_for(JACC.launch_spec(; maxthreads = 64), (20, 20, 20),
+        (i, j, k, C) -> begin
+            @inbounds C[i, j, k] = i + j + k
+        end, C)
+    @test JACC.to_host(C) ==
+          Float32[i + j + k for i in 1:20, j in 1:20, k in 1:20]
+
     # reduce
     a = JACC.ones(N)
     res = JACC.parallel_reduce(JACC.launch_spec(), a)
@@ -1409,6 +1429,36 @@ if JACC.backend != "metal" && JACC.backend != "amdgpu"
     end
 else
     @skipped_testset "CG Async" "see JACC.jl#381"
+end
+
+if JACC.backend != "metal"
+    @testset "parallel_reduce array async" begin
+        ha = FloatType[3, -7, 11, 2, 5, -1, 8, 0, 4, 9]
+        hm = reshape(FloatType.(1:12) .- FloatType(5), 3, 4)
+        for id in (1, 2)
+            a = JACC.Async.array(id, ha)
+            m = JACC.Async.array(id, hm)
+            rsum = JACC.Async.parallel_reduce(id, a)
+            radd = JACC.Async.parallel_reduce(id, +, a)
+            rmax = JACC.Async.parallel_reduce(id, max, a)
+            rmin = JACC.Async.parallel_reduce(id, min, a)
+            rinit = JACC.Async.parallel_reduce(id, max, a; init = FloatType(100))
+            mmax = JACC.Async.parallel_reduce(id, max, m)
+            mmin = JACC.Async.parallel_reduce(id, min, m)
+            msum = JACC.Async.parallel_reduce(id, m)
+            JACC.Async.synchronize()
+            @test JACC.to_host(rsum)[] ≈ sum(ha)
+            @test JACC.to_host(radd)[] ≈ sum(ha)
+            @test JACC.to_host(rmax)[] == maximum(ha)
+            @test JACC.to_host(rmin)[] == minimum(ha)
+            @test JACC.to_host(rinit)[] == FloatType(100)
+            @test JACC.to_host(mmax)[] == maximum(hm)
+            @test JACC.to_host(mmin)[] == minimum(hm)
+            @test JACC.to_host(msum)[] ≈ sum(hm)
+        end
+    end
+else
+    @skipped_testset "parallel_reduce array async" "no Async on Metal"
 end
 
 if JACC.backend != "oneapi"
