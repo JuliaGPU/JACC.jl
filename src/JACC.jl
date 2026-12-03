@@ -49,11 +49,12 @@ How a `parallel_for` is launched. `threads`, `blocks` and `shmem_size` are
 chosen by the backend when left at their defaults; `sync = false` returns
 without waiting for the kernel.
 
-`maxthreads` is an upper bound on the threads of one block, given to the
-compiler (the `__launch_bounds__` of CUDA C). `0` leaves the backend's
-default. On CUDA it is the kernel's `.maxntid`, which lets ptxas allocate
-registers and schedule loads for blocks of that size. The chosen block
-never exceeds it. Backends that do not take a bound ignore it.
+`maxthreads` caps the threads per block, passed to the compiler as
+`__launch_bounds__` (CUDA C, HIP); `0` keeps the backend default. On CUDA
+it sets `.maxntid` so ptxas can size registers for that block. On AMDGPU
+(default 1024) a smaller cap frees registers: wave64 gets 128 VGPRs at
+1024 threads, 512 at 256 or fewer. The chosen block never exceeds it;
+backends without a bound ignore it.
 """
 @kwdef mutable struct LaunchSpec{Backend}
     stream = default_stream(Backend)
