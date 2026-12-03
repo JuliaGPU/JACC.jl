@@ -66,12 +66,14 @@ function parallel_reduce(f::Callable, id::Integer, dims::JACC.IDims, x...)
     return parallel_reduce(id, dims, f, x...)
 end
 
-function parallel_reduce(
-        op::Callable, a::AbstractArray; init = JACC.default_init(eltype(a), op))
+function parallel_reduce(id::Integer, op::Callable, a::AbstractArray;
+        init = JACC.default_init(eltype(a), op))
     return parallel_reduce(
-        JACC.array_size(a), op, JACC._elem_access(a), a; init = init)
+        id, JACC.array_size(a), op, JACC.elem_access, a; init = init)
 end
 
-parallel_reduce(a::AbstractArray; kw...) = parallel_reduce(+, a; kw...)
+function parallel_reduce(id::Integer, a::AbstractArray; kw...)
+    return parallel_reduce(id, +, a; kw...)
+end
 
 end # module Async
