@@ -1542,6 +1542,17 @@ end
     end
 end
 
+# Regression test for #476: N is large enough that cld(N, 32) exceeds the
+# y-grid limit (65535 on CUDA, 65536 on AMDGPU), forcing the swapped-axes
+# fallback to be taken.
+@testset "parallel_for 2D swapped-axes fallback" begin
+    fill2d!(i, j, x) = (@inbounds x[i, j] = 1; nothing)
+    M, N = 32, 2^22
+    x = JACC.zeros(Int8, M, N)
+    JACC.parallel_for((M, N), fill2d!, x)
+    @test all(==(1), JACC.to_host(x))
+end
+
 @testset "parallel_reduce non-square 2D" begin
     nonsquare_dims = [(2, 5), (5, 2), (7, 13), (13, 7),
         (3, 257), (257, 3), (128, 1024), (1024, 128)]

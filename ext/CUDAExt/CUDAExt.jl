@@ -158,7 +158,8 @@ end
 end
 
 # Generic launcher used for the swapped-axes fallback (uncoalesced, last resort).
-function _parallel_for(indexer::TI, f, (m, n), (M, N), x...) where {TI}
+function _parallel_for(
+        indexer::TI, f, (m, n), (M, N), x...; name = nothing) where {TI}
     kargs = _kernel_args(indexer, (M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda_MN, kargs, name)
     config = CUDA.launch_configuration(kernel.fun; shmem = shmem_size)
