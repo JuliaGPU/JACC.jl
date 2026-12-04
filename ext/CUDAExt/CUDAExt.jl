@@ -42,9 +42,41 @@ end
     return cufunction(kernel_function, p_tt; name = kname)
 end
 
+@inline function _make_kernel(kernel_function, kargs, kname, maxthreads::Int)
+    maxthreads > 0 || return _make_kernel(kernel_function, kargs, kname)
+    p_tt = Tuple{Core.Typeof.(kargs)...}
+    kname === nothing && return cufunction(kernel_function, p_tt; maxthreads)
+    if isdigit(first(kname))
+        kname = "k_" * kname
+    end
+    return cufunction(kernel_function, p_tt; name = kname, maxthreads)
+end
+
 @inline function _kernel_maxshmem(kernel_function, kargs, kname)
     p_kernel = _make_kernel(kernel_function, kargs, kname)
     return (p_kernel, _max_shmem_size(p_kernel))
+end
+
+# The kernel compiled under the launch bound of `spec`, when it sets one.
+@inline function _kernel_maxshmem(kernel_function, kargs, kname,
+        spec::LaunchSpec{CUDABackend})
+    p_kernel = _make_kernel(kernel_function, kargs, kname, spec.maxthreads)
+    return (p_kernel, _max_shmem_size(p_kernel))
+end
+
+# The block size the occupancy query suggests, kept within the launch bound.
+@inline function _bounded_threads(kernel, spec::LaunchSpec{CUDABackend})
+    threads = CUDA.launch_configuration(
+        kernel.fun; shmem = spec.shmem_size).threads
+    return spec.maxthreads > 0 ? min(threads, spec.maxthreads) : threads
+end
+
+@inline function _check_bound(spec::LaunchSpec{CUDABackend})
+    if spec.maxthreads > 0 && prod(spec.threads) > spec.maxthreads
+        throw(ArgumentError("LaunchSpec: threads = $(spec.threads) exceed " *
+                            "maxthreads = $(spec.maxthreads)"))
+    end
+    return nothing
 end
 
 @inline function _kernel_maxthreads(kernel_function, kargs, kname)
@@ -65,14 +97,14 @@ end
 function JACC.parallel_for(f, spec::LaunchSpec{CUDABackend}, N::Integer, x...;
         name = nothing)
     kargs = _kernel_args(N, f, x...)
-    kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda, kargs, name)
+    kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda, kargs, name, spec)
     if spec.shmem_size < 0
         spec.shmem_size = shmem_size
     end
     if spec.threads == 0
-        config = CUDA.launch_configuration(kernel.fun; shmem = spec.shmem_size)
-        spec.threads = min(N, config.threads)
+        spec.threads = min(N, _bounded_threads(kernel, spec))
     end
+    _check_bound(spec)
     if spec.blocks == 0
         spec.blocks = cld(N, spec.threads)
     end
@@ -169,19 +201,21 @@ end
 function _parallel_for(indexer::TI, f, spec::LaunchSpec{CUDABackend}, (m, n),
         (M, N), x...; name = nothing) where {TI}
     kargs = _kernel_args(indexer, (M, N), f, x...)
-    kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda_MN, kargs, name)
+    kernel, shmem_size = _kernel_maxshmem(
+        _parallel_for_cuda_MN, kargs, name, spec)
 
     if spec.shmem_size < 0
         spec.shmem_size = shmem_size
     end
 
     if spec.threads == 0
-        config = CUDA.launch_configuration(kernel.fun; shmem = spec.shmem_size)
-        maxThreadsX = sqrt(config.threads)
-        y_thr = clamp(floor(Int, (n / m) * maxThreadsX), 1, config.threads)
-        x_thr = fld(config.threads, y_thr)
+        threads = _bounded_threads(kernel, spec)
+        maxThreadsX = sqrt(threads)
+        y_thr = clamp(floor(Int, (n / m) * maxThreadsX), 1, threads)
+        x_thr = fld(threads, y_thr)
         spec.threads = (x_thr, y_thr)
     end
+    _check_bound(spec)
 
     if spec.blocks == 0
         spec.blocks = (cld(m, spec.threads[1]), cld(n, spec.threads[2]))
@@ -208,12 +242,12 @@ function JACC.parallel_for(
     if spec.threads == 0
         kargs = _kernel_args(BlockIndexerBasic(), (M, N), f, x...)
         (kernel,
-            shmem_size) = _kernel_maxshmem(_parallel_for_cuda_MN, kargs, name)
+            shmem_size) = _kernel_maxshmem(
+            _parallel_for_cuda_MN, kargs, name, spec)
         if spec.shmem_size < 0
             spec.shmem_size = shmem_size
         end
-        config = CUDA.launch_configuration(kernel.fun; shmem = spec.shmem_size)
-        x_thr, y_thr = _block_shape_2d(config.threads, M, N)
+        x_thr, y_thr = _block_shape_2d(_bounded_threads(kernel, spec), M, N)
         if cld(N, y_thr) > maxBlocks.y && maxBlocks.x >= maxBlocks.y
             _parallel_for(BlockIndexerSwapped(), f, spec, (N, M), (M, N), x...)
         else
@@ -259,17 +293,20 @@ function JACC.parallel_for(
         f, spec::LaunchSpec{CUDABackend}, (L, M, N)::NTuple{3, Integer}, x...;
         name = nothing)
     kargs = _kernel_args((L, M, N), f, x...)
-    kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda_LMN, kargs, name)
+    kernel, shmem_size = _kernel_maxshmem(
+        _parallel_for_cuda_LMN, kargs, name, spec)
     if spec.shmem_size < 0
         spec.shmem_size = shmem_size
     end
     if spec.threads == 0
-        numThreads = 32
+        numThreads = spec.maxthreads > 0 ?
+                     max(1, isqrt(min(spec.maxthreads, 1024))) : 32
         Lthreads = min(L, numThreads)
         Mthreads = min(M, numThreads)
         Nthreads = 1
         spec.threads = (Lthreads, Mthreads, Nthreads)
     end
+    _check_bound(spec)
     if spec.blocks == 0
         Lblocks = cld(L, spec.threads[1])
         Mblocks = cld(M, spec.threads[2])
