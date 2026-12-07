@@ -11,7 +11,7 @@ function axpy_amdgpu(SIZE::Integer, alpha, x, y)
     maxPossibleThreads = 512
     threads = min(SIZE, maxPossibleThreads)
     blocks = ceil(Int, SIZE / threads)
-    @roc groupsize=threads gridsize=blocks axpy_amdgpu_kernel(
+    AMDGPU.@sync @roc groupsize=threads gridsize=blocks axpy_amdgpu_kernel(
         SIZE, alpha, x, y)
 end
 
@@ -32,7 +32,7 @@ function axpy_amdgpu((M, N)::NTuple{2, Integer}, alpha, x, y)
     Mblocks = cld(M, Mthreads)
     Nblocks = cld(N, Nthreads)
     blocks = (Mblocks, Nblocks)
-    @roc groupsize=threads gridsize=blocks axpy_amdgpu_kernel(
+    AMDGPU.@sync @roc groupsize=threads gridsize=blocks axpy_amdgpu_kernel(
         (M, N), alpha, x, y)
 end
 
@@ -153,7 +153,7 @@ function dot_amdgpu(SIZE::Integer, x, y)
     @roc groupsize=threads gridsize=blocks shmem=512*
     sizeof(Float64) dot_amdgpu_kernel(
         SIZE, ret, x, y)
-    @roc groupsize=threads gridsize=1 shmem=512*sizeof(Float64) amdgpu_reduce_kernel(
+    AMDGPU.@sync @roc groupsize=threads gridsize=1 shmem=512*sizeof(Float64) amdgpu_reduce_kernel(
         blocks, ret, rret)
     return rret
 end
@@ -301,7 +301,7 @@ function dot_amdgpu((M, N)::NTuple{2, Integer}, x, y)
         Mblocks*Mthreads, Nblocks*Nthreads) shmem=16*16*
                                                   sizeof(Float64) dot_amdgpu_kernel(
         (M, N), ret, x, y)
-    @roc groupsize=(Mblocks, Nblocks) gridsize=(Mblocks, Nblocks) shmem=16*
+    AMDGPU.@sync @roc groupsize=(Mblocks, Nblocks) gridsize=(Mblocks, Nblocks) shmem=16*
                                                                         16*
                                                                         sizeof(Float64) reduce_kernel(
         (Mblocks, Nblocks), ret, rret)
