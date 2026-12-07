@@ -295,7 +295,7 @@ function dot_oneapi((M, N)::NTuple{2, Integer}, x, y)
     oneAPI.synchronize()
     @oneapi items=items groups=(1, 1) reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
-    return rret
+    return Base.Array(rret)[]
 end
 
 push!(JACCBench.dot_comps, dot_oneapi)

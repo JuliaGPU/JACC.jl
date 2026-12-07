@@ -154,7 +154,7 @@ function dot_cuda(SIZE::Integer, x, y)
         SIZE, ret, x, y)
     CUDA.@sync @cuda threads=threads blocks=1 shmem=512*sizeof(Float64) cuda_reduce_kernel(
         blocks, ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 function dot_cuda_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
@@ -306,7 +306,7 @@ function dot_cuda((M, N)::NTuple{2, Integer}, x, y)
     CUDA.@sync @cuda threads=(Mblocks, Nblocks) blocks=(1, 1) shmem=16*16*
                                                                     sizeof(Float64) cuda_reduce_kernel(
         (Mblocks, Nblocks), ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 push!(JACCBench.dot_comps, dot_cuda)

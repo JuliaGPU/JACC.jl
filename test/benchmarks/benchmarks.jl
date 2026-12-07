@@ -84,8 +84,7 @@ function dot_benchmark(name::AbstractString, SIZE)
     x = JACC.ones(SIZE)
     y = JACC.ones(SIZE)
     for bf in JACCBench.dot_comps
-        res = bf(SIZE, x, y)
-        @test (res isa AbstractArray ? only(Array(res)) : res) ≈ prod(SIZE)
+        @test bf(SIZE, x, y) ≈ prod(SIZE)
     end
     run_benchmark_set(JACCBench.dot_comps, SIZE, x, y)
 end

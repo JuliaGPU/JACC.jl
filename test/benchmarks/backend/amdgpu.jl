@@ -155,7 +155,7 @@ function dot_amdgpu(SIZE::Integer, x, y)
         SIZE, ret, x, y)
     AMDGPU.@sync @roc groupsize=threads gridsize=1 shmem=512*sizeof(Float64) amdgpu_reduce_kernel(
         blocks, ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 function dot_amdgpu_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
@@ -305,7 +305,7 @@ function dot_amdgpu((M, N)::NTuple{2, Integer}, x, y)
                                                                         16*
                                                                         sizeof(Float64) reduce_kernel(
         (Mblocks, Nblocks), ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 push!(JACCBench.dot_comps, dot_amdgpu)
