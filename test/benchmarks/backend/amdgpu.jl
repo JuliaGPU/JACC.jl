@@ -11,7 +11,7 @@ function axpy_amdgpu(SIZE::Integer, alpha, x, y)
     maxPossibleThreads = 512
     threads = min(SIZE, maxPossibleThreads)
     blocks = ceil(Int, SIZE / threads)
-    @roc groupsize=threads gridsize=threads*blocks axpy_amdgpu_kernel(
+    @roc groupsize=threads gridsize=blocks axpy_amdgpu_kernel(
         SIZE, alpha, x, y)
 end
 
