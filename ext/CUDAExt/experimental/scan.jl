@@ -1,7 +1,8 @@
 using CUDAExt: _make_kname, _kernel_args, _kernel_maxthreads, CUDATag
 
-function JACC.Experimental.parallel_scan(f, ::CUDATag, N::Integer, x...; op, init,
-        name = nothing)
+function JACC.Experimental.parallel_scan(
+        f::F, ::CUDATag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
+        name = nothing) where {F, NV, OP}
     red_inst = CUDA.CuArray{typeof(init)}(undef, 0)
 
     kargs1 = _kernel_args(N, op, red_inst, init, f, x...)

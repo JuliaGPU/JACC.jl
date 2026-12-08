@@ -34,7 +34,8 @@ end
     return @oneapi name=kname launch=false kernel_function(args...)
 end
 
-function JACC.parallel_for(f, ::oneAPITag, N::Integer, x...; name = nothing)
+function JACC.parallel_for(f::F, ::oneAPITag, N::Integer,
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kernel = _make_kernel(name, _parallel_for_oneapi, N, f, x...)
     config_items = div(oneAPI.launch_configuration(kernel), 2)
     items = min(N, config_items, 256)
@@ -44,7 +45,8 @@ function JACC.parallel_for(f, ::oneAPITag, N::Integer, x...; name = nothing)
 end
 
 function JACC.parallel_for(
-        f, spec::LaunchSpec{oneAPIBackend}, N::Integer, x...; name = nothing)
+        f::F, spec::LaunchSpec{oneAPIBackend}, N::Integer,
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kernel = _make_kernel(name, _parallel_for_oneapi, N, f, x...)
     if spec.threads == 0
         maxItems = oneAPI.launch_configuration(kernel)
@@ -79,7 +81,8 @@ function (blkIter::BlockIndexerSwapped)()
 end
 
 function _parallel_for(
-        indexer::TI, f, (m, n), (M, N), x...; name = nothing) where {TI}
+        indexer::TI, f::F, (m, n), (M, N), x::Vararg{Any, NV};
+        name = nothing) where {TI, F, NV}
     kernel = _make_kernel(
         name, _parallel_for_oneapi_MN, indexer, (M, N), f, x...)
     maxThreads = div(oneAPI.launch_configuration(kernel), 2)
@@ -94,7 +97,8 @@ function _parallel_for(
 end
 
 function JACC.parallel_for(
-        f, ::oneAPITag, (M, N)::NTuple{2, Integer}, x...; kw...)
+        f::F, ::oneAPITag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     dev = oneAPI.device()
     props = oneAPI.compute_properties(dev)
     maxBlocks = (x = props.maxGroupCountX, y = props.maxGroupCountY)
@@ -105,8 +109,9 @@ function JACC.parallel_for(
     end
 end
 
-function _parallel_for(indexer::TI, f, spec::LaunchSpec{oneAPIBackend}, (m, n),
-        (M, N), x...; name = nothing) where {TI}
+function _parallel_for(
+        indexer::TI, f::F, spec::LaunchSpec{oneAPIBackend}, (m, n),
+        (M, N), x::Vararg{Any, NV}; name = nothing) where {TI, F, NV}
     kernel = _make_kernel(
         name, _parallel_for_oneapi_MN, indexer, (M, N), f, x...)
 
@@ -129,8 +134,8 @@ function _parallel_for(indexer::TI, f, spec::LaunchSpec{oneAPIBackend}, (m, n),
     end
 end
 
-function JACC.parallel_for(f, spec::LaunchSpec{oneAPIBackend},
-        (M, N)::NTuple{2, Integer}, x...; kw...)
+function JACC.parallel_for(f::F, spec::LaunchSpec{oneAPIBackend},
+        (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; kw...) where {F, NV}
     dev = oneAPI.device()
     props = oneAPI.compute_properties(dev)
     maxBlocks = (x = props.maxGroupCountX, y = props.maxGroupCountY)
@@ -143,7 +148,8 @@ function JACC.parallel_for(f, spec::LaunchSpec{oneAPIBackend},
 end
 
 function JACC.parallel_for(
-        f, ::oneAPITag, (L, M, N)::NTuple{3, Integer}, x...; name = nothing)
+        f::F, ::oneAPITag, (L, M, N)::NTuple{3, Integer},
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kernel = _make_kernel(name, _parallel_for_oneapi_LMN, (L, M, N), f, x...)
     maxItems = 8
     Litems = min(L, maxItems)
@@ -158,8 +164,9 @@ function JACC.parallel_for(
     oneAPI.synchronize();
 end
 
-function JACC.parallel_for(f, spec::LaunchSpec{oneAPIBackend},
-        (L, M, N)::NTuple{3, Integer}, x...; name = nothing)
+function JACC.parallel_for(f::F, spec::LaunchSpec{oneAPIBackend},
+        (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     kernel = _make_kernel(name, _parallel_for_oneapi_LMN, (L, M, N), f, x...)
     if spec.threads == 0
         maxItems = 8
@@ -214,7 +221,7 @@ _make_kname(base::AbstractString, sfx::AbstractString) = base * "__" * sfx
 _make_kname(::Nothing, ::AbstractString) = nothing
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
-        N::Integer, f, x...; name = nothing)
+        N::Integer, f::F, x::Vararg{Any, NV}; name = nothing) where {F, NV}
     wk = reducer.workspace
     op = reducer.op
     init = reducer.init
@@ -243,8 +250,9 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::oneAPITag, N::Integer, x...; op, init,
-        name = nothing)
+function JACC.parallel_reduce(
+        f::F, ::oneAPITag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
+        name = nothing) where {F, NV, OP}
     ret_inst = oneAPI.oneArray{typeof(init)}(undef, 0)
     kernel1 = _make_kernel(_make_kname(name, "block_reduce"),
         _parallel_reduce_oneapi, Val(256), N, op, ret_inst, init, f, x...)
@@ -268,7 +276,8 @@ function JACC.parallel_reduce(f, ::oneAPITag, N::Integer, x...; op, init,
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
-        (M, N)::NTuple{2, Integer}, f, x...; name = nothing)
+        (M, N)::NTuple{2, Integer}, f::F, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     init = reducer.init
     op = reducer.op
     numItems = 16
@@ -300,8 +309,8 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::oneAPITag, (M, N)::NTuple{2, Integer},
-        x...; op, init, name = nothing)
+function JACC.parallel_reduce(f::F, ::oneAPITag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; op::OP, init, name = nothing) where {F, NV, OP}
     numItems = 16
     Mitems = numItems
     Nitems = numItems
@@ -324,8 +333,9 @@ function JACC.parallel_reduce(f, ::oneAPITag, (M, N)::NTuple{2, Integer},
     return Base.Array(rret)[]
 end
 
-@inline function JACC.parallel_reduce(f, ::oneAPITag,
-        dims::NTuple{N, Integer}, x...; op, init, kw...) where {N}
+@inline function JACC.parallel_reduce(f::F, ::oneAPITag,
+        dims::NTuple{N, Integer}, x::Vararg{Any, NV}; op::OP, init, kw...) where {
+        N, F, NV, OP}
     ids = CartesianIndices(dims)
     return JACC.parallel_reduce(JACC.ReduceKernel1DND{typeof(init)}(),
         prod(dims), ids, f, x...; op = op, init = init, kw...)

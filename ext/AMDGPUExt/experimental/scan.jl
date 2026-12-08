@@ -1,7 +1,8 @@
 using AMDGPUExt: _make_kname, _kernel_args, _kernel_maxthreads, AMDGPUTag
 
 function JACC.Experimental.parallel_scan(
-        f, ::AMDGPUTag, N::Integer, x...; op, init, name = nothing)
+        f::F, ::AMDGPUTag, N::Integer, x::Vararg{Any, NV};
+        op::OP, init, name = nothing) where {F, NV, OP}
     red_inst = AMDGPU.ROCArray{typeof(init)}(undef, 0)
 
     kargs1 = _kernel_args(N, op, red_inst, init, f, x...)
