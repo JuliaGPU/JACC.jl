@@ -662,6 +662,12 @@ end
     r2 = JACC.BLAS.nrm2(1_000, jx)
     @test r1≈r2 atol=1e-8
 
+    xi = [1.0, -7.0, 3.0, 7.0, -2.0]
+    @test JACC.BLAS.iamax(5, JACC.array(xi)) == argmax(abs.(xi)) == 2
+    xi = collect(range(-1.0, 1.0; length = 1_000)) .* 3
+    @test JACC.BLAS.iamax(1_000, JACC.array(xi)) == argmax(abs.(xi))
+    @test JACC.BLAS.iamax(0, JACC.array(xi)) == 0
+
     seq_swap(1_000, x, y1)
     JACC.BLAS.swap(1_000, jx, jy1)
     @test x == JACC.to_host(jx)
