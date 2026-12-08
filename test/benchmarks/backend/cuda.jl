@@ -142,7 +142,7 @@ end
 
 function dot_cuda(SIZE::Integer, x, y)
     maxPossibleThreads = 512
-    threads = min(SIZE, maxPossibleThreads)
+    threads = maxPossibleThreads
     blocks = ceil(Int, SIZE / threads)
     ret = CUDA.zeros(Float64, blocks)
     rret = CUDA.zeros(Float64, 1)

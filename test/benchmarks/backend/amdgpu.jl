@@ -142,7 +142,7 @@ end
 
 function dot_amdgpu(SIZE::Integer, x, y)
     maxPossibleThreads = 512
-    threads = min(SIZE, maxPossibleThreads)
+    threads = maxPossibleThreads
     blocks = ceil(Int, SIZE / threads)
     ret = AMDGPU.zeros(Float64, blocks)
     rret = AMDGPU.zeros(Float64, 1)

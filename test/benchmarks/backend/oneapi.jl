@@ -134,7 +134,7 @@ end
 
 function dot_oneapi(SIZE::Integer, x, y)
     numItems = 256
-    items = min(SIZE, numItems)
+    items = numItems
     groups = cld(SIZE, items)
     ret = oneAPI.zeros(Float32, groups)
     rret = oneAPI.zeros(Float32, 1)
