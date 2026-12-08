@@ -144,7 +144,7 @@ function dot_oneapi(SIZE::Integer, x, y)
     rret = oneAPI.zeros(Float32, 1)
     @oneapi items=items groups=groups dot_oneapi_kernel(SIZE, ret, x, y)
     oneAPI.synchronize()
-    @oneapi items=items groups=1 oneapi_reduce_kernel(SIZE, ret, rret)
+    @oneapi items=items groups=1 oneapi_reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
     return Base.Array(rret)[]
 end
