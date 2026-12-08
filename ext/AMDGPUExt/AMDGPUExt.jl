@@ -83,7 +83,8 @@ end
     return (p_kernel, AMDGPU.launch_configuration(p_kernel).groupsize)
 end
 
-function JACC.parallel_for(f, ::AMDGPUTag, N::Integer, x...; name = nothing)
+function JACC.parallel_for(f::F, ::AMDGPUTag, N::Integer,
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kargs = _kernel_args(N, f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu, kargs, name)
     config = AMDGPU.launch_configuration(kernel; shmem = shmem_size)
@@ -94,7 +95,8 @@ function JACC.parallel_for(f, ::AMDGPUTag, N::Integer, x...; name = nothing)
 end
 
 function JACC.parallel_for(
-        f, spec::LaunchSpec{AMDGPUBackend}, N::Integer, x...; name = nothing)
+        f::F, spec::LaunchSpec{AMDGPUBackend}, N::Integer,
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kargs = _kernel_args(N, f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_amdgpu, kargs, name, spec)
@@ -159,7 +161,8 @@ end
 
 # Generic launcher used for the swapped-axes fallback (uncoalesced, last resort).
 function _parallel_for(
-        indexer::TI, f, (m, n), (M, N), x...; name = nothing) where {TI}
+        indexer::TI, f::F, (m, n), (M, N), x::Vararg{Any, NV};
+        name = nothing) where {TI, F, NV}
     kargs = _kernel_args(indexer, (M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu_MN, kargs, name)
     config = AMDGPU.launch_configuration(kernel; shmem = shmem_size)
@@ -173,7 +176,8 @@ function _parallel_for(
 end
 
 function JACC.parallel_for(
-        f, ::AMDGPUTag, (M, N)::NTuple{2, Integer}, x...; name = nothing)
+        f::F, ::AMDGPUTag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     dev = AMDGPU.device()
     props = AMDGPU.HIP.properties(dev)
     maxBlocks = (x = props.maxGridSize[1], y = props.maxGridSize[2])
@@ -196,8 +200,9 @@ function JACC.parallel_for(
     end
 end
 
-function _parallel_for(indexer::TI, f, spec::LaunchSpec{AMDGPUBackend}, (m, n),
-        (M, N), x...; name = nothing) where {TI}
+function _parallel_for(
+        indexer::TI, f::F, spec::LaunchSpec{AMDGPUBackend}, (m, n),
+        (M, N), x::Vararg{Any, NV}; name = nothing) where {TI, F, NV}
     kargs = _kernel_args(indexer, (M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_amdgpu_MN, kargs, name, spec)
@@ -226,8 +231,9 @@ function _parallel_for(indexer::TI, f, spec::LaunchSpec{AMDGPUBackend}, (m, n),
     end
 end
 
-function JACC.parallel_for(f, spec::LaunchSpec{AMDGPUBackend},
-        (M, N)::NTuple{2, Integer}, x...; name = nothing)
+function JACC.parallel_for(f::F, spec::LaunchSpec{AMDGPUBackend},
+        (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     dev = AMDGPU.device()
     props = AMDGPU.HIP.properties(dev)
     maxBlocks = (x = props.maxGridSize[1], y = props.maxGridSize[2])
@@ -269,7 +275,8 @@ function JACC.parallel_for(f, spec::LaunchSpec{AMDGPUBackend},
 end
 
 function JACC.parallel_for(
-        f, ::AMDGPUTag, (L, M, N)::NTuple{3, Integer}, x...; name = nothing)
+        f::F, ::AMDGPUTag, (L, M, N)::NTuple{3, Integer},
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kargs = _kernel_args((L, M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu_LMN, kargs, name)
     numThreads = 32
@@ -284,8 +291,9 @@ function JACC.parallel_for(
     AMDGPU.synchronize()
 end
 
-function JACC.parallel_for(f, spec::LaunchSpec{AMDGPUBackend},
-        (L, M, N)::NTuple{3, Integer}, x...; name = nothing)
+function JACC.parallel_for(f::F, spec::LaunchSpec{AMDGPUBackend},
+        (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     kargs = _kernel_args((L, M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_amdgpu_LMN, kargs, name, spec)
@@ -352,7 +360,7 @@ _make_kname(base::AbstractString, sfx::AbstractString) = base * "__" * sfx
 _make_kname(::Nothing, ::AbstractString) = nothing
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
-        N::Integer, f, x...; name = nothing)
+        N::Integer, f::F, x::Vararg{Any, NV}; name = nothing) where {F, NV}
     wk = reducer.workspace
     op = reducer.op
     init = reducer.init
@@ -388,8 +396,9 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::AMDGPUTag, N::Integer, x...; op, init,
-        name = nothing)
+function JACC.parallel_reduce(
+        f::F, ::AMDGPUTag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
+        name = nothing) where {F, NV, OP}
     ret_inst = AMDGPU.ROCArray{typeof(init)}(undef, 0)
 
     kargs1 = _kernel_args(N, op, ret_inst, init, f, x...)
@@ -422,7 +431,8 @@ function JACC.parallel_reduce(f, ::AMDGPUTag, N::Integer, x...; op, init,
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
-        (M, N)::NTuple{2, Integer}, f, x...; name = nothing)
+        (M, N)::NTuple{2, Integer}, f::F, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     init = reducer.init
     op = reducer.op
     numThreads = 16
@@ -456,8 +466,8 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::AMDGPUTag, (M, N)::NTuple{2, Integer},
-        x...; op, init, name = nothing)
+function JACC.parallel_reduce(f::F, ::AMDGPUTag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; op::OP, init, name = nothing) where {F, NV, OP}
     numThreads = 16
     Mthreads = numThreads
     Nthreads = numThreads
@@ -484,8 +494,9 @@ function JACC.parallel_reduce(f, ::AMDGPUTag, (M, N)::NTuple{2, Integer},
     return Base.Array(rret)[]
 end
 
-@inline function JACC.parallel_reduce(f, ::AMDGPUTag,
-        dims::NTuple{N, Integer}, x...; op, init, kw...) where {N}
+@inline function JACC.parallel_reduce(f::F, ::AMDGPUTag,
+        dims::NTuple{N, Integer}, x::Vararg{Any, NV}; op::OP, init, kw...) where {
+        N, F, NV, OP}
     ids = CartesianIndices(dims)
     return JACC.parallel_reduce(JACC.ReduceKernel1DND{typeof(init)}(),
         prod(dims), ids, f, x...; op = op, init = init, kw...)

@@ -43,7 +43,8 @@ end
     @metal name=kname threads=threads groups=groups f(args...)
 end
 
-function JACC.parallel_for(f, ::MetalTag, N::Integer, x...; name = nothing)
+function JACC.parallel_for(f::F, ::MetalTag, N::Integer, x::Vararg{Any, NV};
+        name = nothing) where {F, NV}
     kargs = (N, f, x...)
     kernel, max_threads = _kernel_maxthreads(_parallel_for_metal, kargs, name)
     threads = min(N, max_threads)
@@ -53,7 +54,8 @@ function JACC.parallel_for(f, ::MetalTag, N::Integer, x...; name = nothing)
 end
 
 function JACC.parallel_for(
-        f, ::MetalTag, (M, N)::NTuple{2, Integer}, x...; name = nothing)
+        f::F, ::MetalTag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     maxItems = 32
     Mthreads = min(M, maxItems)
     Nthreads = min(N, maxItems)
@@ -69,7 +71,8 @@ function JACC.parallel_for(
 end
 
 function JACC.parallel_for(
-        f, ::MetalTag, (L, M, N)::NTuple{3, Integer}, x...; name = nothing)
+        f::F, ::MetalTag, (L, M, N)::NTuple{3, Integer},
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     maxItems = 32
     Lthreads = min(L, maxItems)
     Mthreads = min(M, maxItems)
@@ -87,7 +90,8 @@ function JACC.parallel_for(
 end
 
 function JACC.parallel_for(
-        f, spec::LaunchSpec{MetalBackend}, N::Integer, x...; name = nothing)
+        f::F, spec::LaunchSpec{MetalBackend}, N::Integer,
+        x::Vararg{Any, NV}; name = nothing) where {F, NV}
     kargs = (N, f, x...)
     kernel, max_threads = _kernel_maxthreads(_parallel_for_metal, kargs, name)
     if spec.threads == 0
@@ -106,8 +110,9 @@ function JACC.parallel_for(
 end
 
 function JACC.parallel_for(
-        f, spec::LaunchSpec{MetalBackend}, (M, N)::NTuple{2, Integer}, x...;
-        name = nothing)
+        f::F, spec::LaunchSpec{MetalBackend},
+        (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV};
+        name = nothing) where {F, NV}
     if spec.threads == 0
         maxItems = 32
         Mthreads = min(M, maxItems)
@@ -130,8 +135,9 @@ function JACC.parallel_for(
 end
 
 function JACC.parallel_for(
-        f, spec::LaunchSpec{MetalBackend}, (L, M, N)::NTuple{3, Integer}, x...;
-        name = nothing)
+        f::F, spec::LaunchSpec{MetalBackend},
+        (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV};
+        name = nothing) where {F, NV}
     if spec.threads == 0
         maxItems = 32
         Lthreads = min(L, maxItems)
@@ -212,7 +218,7 @@ function _reduce_kernels(N, op, tmp, init, ret, f, x...; name)
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
-        N::Integer, f, x...; name = nothing)
+        N::Integer, f::F, x::Vararg{Any, NV}; name = nothing) where {F, NV}
     wk = reducer.workspace
     op = reducer.op
     init = reducer.init
@@ -236,8 +242,9 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::MetalTag, N::Integer, x...; op, init,
-        name = nothing)
+function JACC.parallel_reduce(
+        f::F, ::MetalTag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
+        name = nothing) where {F, NV, OP}
     ret_inst = Metal.MtlArray{typeof(init)}(undef, 0)
     rret = Metal.MtlArray([init])
     kernel1,
@@ -257,7 +264,8 @@ function JACC.parallel_reduce(f, ::MetalTag, N::Integer, x...; op, init,
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
-        (M, N)::NTuple{2, Integer}, f, x...; name = nothing)
+        (M, N)::NTuple{2, Integer}, f::F, x::Vararg{Any, NV}; name = nothing) where {
+        F, NV}
     wk = reducer.workspace
     op = reducer.op
     init = reducer.init
@@ -286,8 +294,8 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
     return nothing
 end
 
-function JACC.parallel_reduce(f, ::MetalTag, (M, N)::NTuple{2, Integer},
-        x...; op, init, name = nothing)
+function JACC.parallel_reduce(f::F, ::MetalTag, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; op::OP, init, name = nothing) where {F, NV, OP}
     numItems = 16
     Mitems = numItems
     Nitems = numItems
@@ -311,8 +319,9 @@ function JACC.parallel_reduce(f, ::MetalTag, (M, N)::NTuple{2, Integer},
     return Base.Array(rret)[]
 end
 
-@inline function JACC.parallel_reduce(f, ::MetalTag,
-        dims::NTuple{N, Integer}, x...; op, init, kw...) where {N}
+@inline function JACC.parallel_reduce(f::F, ::MetalTag,
+        dims::NTuple{N, Integer}, x::Vararg{Any, NV}; op::OP, init, kw...) where {
+        N, F, NV, OP}
     ids = CartesianIndices(dims)
     return JACC.parallel_reduce(JACC.ReduceKernel1DND{typeof(init)}(),
         prod(dims), ids, f, x...; op = op, init = init, kw...)

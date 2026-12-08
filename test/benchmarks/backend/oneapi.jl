@@ -299,3 +299,11 @@ function dot_oneapi((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_oneapi)
+
+launch_native_kernel(x...) = nothing
+
+function launch_native(x::Vararg{Any, N}) where {N}
+    @oneapi items=LAUNCH_N launch_native_kernel(x...)
+end
+
+synchronize_native() = oneAPI.synchronize()

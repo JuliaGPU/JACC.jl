@@ -1,7 +1,8 @@
 using oneAPIExt: _make_kernel, _make_kname, oneAPITag
 
-function JACC.Experimental.parallel_scan(f, ::oneAPITag, N::Integer, x...;
-        op, init, name = nothing)
+function JACC.Experimental.parallel_scan(
+        f::F, ::oneAPITag, N::Integer, x::Vararg{Any, NV};
+        op::OP, init, name = nothing) where {F, NV, OP}
     red_inst = oneAPI.oneArray{typeof(init)}(undef, 0)
 
     kernel1 = _make_kernel(_make_kname(name, "scan_reduce"), _scan_reduce,
