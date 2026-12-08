@@ -310,3 +310,11 @@ function dot_cuda((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_cuda)
+
+launch_native_kernel(x...) = nothing
+
+function launch_native(x::Vararg{Any, N}) where {N}
+    @cuda threads=LAUNCH_N launch_native_kernel(x...)
+end
+
+synchronize_native() = CUDA.synchronize()
