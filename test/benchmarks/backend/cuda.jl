@@ -49,8 +49,8 @@ function dot_cuda_kernel(SIZE::Integer, ret, x, y)
     if i <= SIZE
         tmp = @inbounds x[i] * y[i]
         shared_mem[threadIdx().x] = tmp
-        sync_threads()
     end
+    sync_threads()
     if (ti <= 256)
         shared_mem[ti] += shared_mem[ti + 256]
     end

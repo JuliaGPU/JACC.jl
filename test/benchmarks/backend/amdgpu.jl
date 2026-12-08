@@ -48,8 +48,8 @@ function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
     if i <= SIZE
         tmp = @inbounds x[i] * y[i]
         shared_mem[ti] = tmp
-        AMDGPU.sync_workgroup()
     end
+    AMDGPU.sync_workgroup()
     if (ti <= 256)
         shared_mem[ti] += shared_mem[ti + 256]
     end
