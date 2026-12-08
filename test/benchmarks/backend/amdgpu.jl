@@ -95,13 +95,9 @@ function amdgpu_reduce_kernel(SIZE::Integer, red, ret)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ii = i
     tmp::Float64 = 0.0
-    if SIZE > 512
-        while ii <= SIZE
-            tmp += @inbounds red[ii]
-            ii += 512
-        end
-    else
-        tmp = @inbounds red[i]
+    while ii <= SIZE
+        tmp += @inbounds red[ii]
+        ii += 512
     end
     shared_mem[i] = tmp
     AMDGPU.sync_workgroup()

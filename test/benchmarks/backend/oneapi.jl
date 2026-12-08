@@ -90,13 +90,9 @@ function oneapi_reduce_kernel(SIZE::Integer, red, ret)
         i = get_global_id()
         ii = i
         tmp::Float32 = 0.0
-        if SIZE > 256
-            while ii <= SIZE
-                tmp += red[ii]
-                ii += 256
-            end
-        else
-            tmp = red[i]
+        while ii <= SIZE
+            tmp += red[ii]
+            ii += 256
         end
         shared_mem[i] = tmp
         barrier()
