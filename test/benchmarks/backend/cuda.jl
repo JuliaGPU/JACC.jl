@@ -85,8 +85,9 @@ function dot_cuda_kernel(SIZE::Integer, ret, x, y)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ti = threadIdx().x
     tmp::Float64 = 0.0
-    if i <= SIZE
-        tmp = @inbounds x[i] * y[i]
+    while i <= SIZE
+        tmp += @inbounds x[i] * y[i]
+        i += gridDim().x * blockDim().x
     end
     shared_mem[ti] = tmp
     block_sum_cuda!(shared_mem, ti)
@@ -101,8 +102,9 @@ function sum_cuda_kernel(SIZE::Integer, ret, x)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ti = threadIdx().x
     tmp::Float64 = 0.0
-    if i <= SIZE
-        tmp = @inbounds x[i]
+    while i <= SIZE
+        tmp += @inbounds x[i]
+        i += gridDim().x * blockDim().x
     end
     shared_mem[ti] = tmp
     block_sum_cuda!(shared_mem, ti)
@@ -165,10 +167,15 @@ end
 function reduce_cuda(kernel_f, SIZE::Integer, x...)
     threads = 512
     shmem = threads * sizeof(Float64)
-    blocks = cld(SIZE, threads)
-    ret = CUDA.zeros(Float64, blocks)
-    rret = CUDA.zeros(Float64, 1)
-    @cuda threads=threads blocks=blocks shmem=shmem kernel_f(SIZE, ret, x...)
+    kernel = @cuda launch=false kernel_f(SIZE, CUDA.CuArray{Float64}(undef, 0), x...)
+    # Fill every SM once; each thread strides over the rest of the elements.
+    blocks = max(1, min(cld(SIZE, threads),
+        CUDA.active_blocks(kernel.fun, threads; shmem = shmem) *
+        attribute(device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)))
+    # No fill: every block writes its slot, and the grid reduce writes rret.
+    ret = CUDA.CuArray{Float64}(undef, blocks)
+    rret = CUDA.CuArray{Float64}(undef, 1)
+    kernel(SIZE, ret, x...; threads = threads, blocks = blocks, shmem = shmem)
     CUDA.@sync @cuda threads=threads blocks=1 shmem=shmem cuda_reduce_kernel(blocks, ret, rret)
     return Base.Array(rret)[]
 end

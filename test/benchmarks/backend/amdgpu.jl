@@ -84,8 +84,9 @@ function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ti = workitemIdx().x
     tmp::Float64 = 0.0
-    if i <= SIZE
-        tmp = @inbounds x[i] * y[i]
+    while i <= SIZE
+        tmp += @inbounds x[i] * y[i]
+        i += gridGroupDim().x * workgroupDim().x
     end
     shared_mem[ti] = tmp
     block_sum_amdgpu!(shared_mem, ti)
@@ -100,8 +101,9 @@ function sum_amdgpu_kernel(SIZE::Integer, ret, x)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ti = workitemIdx().x
     tmp::Float64 = 0.0
-    if i <= SIZE
-        tmp = @inbounds x[i]
+    while i <= SIZE
+        tmp += @inbounds x[i]
+        i += gridGroupDim().x * workgroupDim().x
     end
     shared_mem[ti] = tmp
     block_sum_amdgpu!(shared_mem, ti)
@@ -164,10 +166,18 @@ end
 function reduce_amdgpu(kernel_f, SIZE::Integer, x...)
     threads = 512
     shmem = threads * sizeof(Float64)
-    blocks = cld(SIZE, threads)
-    ret = AMDGPU.zeros(Float64, blocks)
-    rret = AMDGPU.zeros(Float64, 1)
-    @roc groupsize=threads gridsize=blocks shmem=shmem kernel_f(SIZE, ret, x...)
+    kernel = @roc launch=false kernel_f(SIZE, AMDGPU.ROCArray{Float64}(undef, 0), x...)
+    # Fill every CU once; each thread strides over the rest of the elements.
+    n = Ref{Cint}()
+    AMDGPU.HIP.hipModuleOccupancyMaxActiveBlocksPerMultiprocessor(
+        n, kernel.fun, threads, shmem)
+    ncu = AMDGPU.HIP.attribute(AMDGPU.device(),
+        AMDGPU.HIP.hipDeviceAttributeMultiprocessorCount)
+    blocks = max(1, min(cld(SIZE, threads), Int(n[]) * ncu))
+    # No fill: every block writes its slot, and the grid reduce writes rret.
+    ret = AMDGPU.ROCArray{Float64}(undef, blocks)
+    rret = AMDGPU.ROCArray{Float64}(undef, 1)
+    kernel(SIZE, ret, x...; groupsize = threads, gridsize = blocks, shmem = shmem)
     AMDGPU.@sync @roc groupsize=threads gridsize=1 shmem=shmem amdgpu_reduce_kernel(blocks, ret, rret)
     return Base.Array(rret)[]
 end
