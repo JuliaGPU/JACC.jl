@@ -405,35 +405,11 @@ end
 function JACC.parallel_reduce(
         f::F, ::AMDGPUTag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
         name = nothing) where {F, NV, OP}
-    ret_inst = AMDGPU.ROCArray{typeof(init)}(undef, 0)
-
-    kargs1 = _kernel_args(N, op, ret_inst, init, f, x...)
-    kernel1,
-    threads1 = _kernel_maxthreads(_parallel_reduce_amdgpu, kargs1,
-        _make_kname(name, "block_reduce"))
-
-    rret = AMDGPU.ROCArray([init])
-    kargs2 = _kernel_args(1, op, ret_inst, init, rret)
-    kernel2,
-    threads2 = _kernel_maxthreads(_reduce_kernel_amdgpu, kargs2,
-        _make_kname(name, "grid_reduce"))
-
-    threads = min(threads1, threads2, 512)
-    blocks = cld(N, threads)
-
-    shmem_size = threads * sizeof(init)
-
-    # no fill! — `init` is seeded inside the kernels; every block writes its slot
-    ret = AMDGPU.ROCArray{typeof(init)}(undef, blocks)
-    kargs1 = _kernel_args(N, op, ret, init, f, x...)
-    kernel1(
-        kargs1...; groupsize = threads, gridsize = blocks, shmem = shmem_size)
-
-    kargs2 = _kernel_args(blocks, op, ret, init, rret)
-    kernel2(kargs2...; groupsize = threads, gridsize = 1, shmem = shmem_size)
-    AMDGPU.synchronize()
-
-    return Base.Array(rret)[]
+    reducer = JACC.ParallelReduce{AMDGPUBackend, typeof(init), typeof(op),
+        typeof(N), AMDGPUReduceWorkspace{typeof(init), JACC.Managed}}(;
+        range = N, op = op, init = init)
+    JACC._parallel_reduce!(reducer, N, f, x...; name = name)
+    return JACC.get_result(reducer)
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},

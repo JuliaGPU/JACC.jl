@@ -410,35 +410,11 @@ end
 function JACC.parallel_reduce(
         f::F, ::CUDATag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
         name = nothing) where {F, NV, OP}
-    ret_inst = CUDA.CuArray{typeof(init)}(undef, 0)
-
-    kargs1 = _kernel_args(N, op, ret_inst, init, f, x...)
-    (kernel1,
-        maxThreads_1) = _kernel_maxthreads(_parallel_reduce_cuda, kargs1,
-        _make_kname(name, "block_reduce"))
-
-    rret = CUDA.CuArray([init])
-    kargs2 = _kernel_args(1, op, ret_inst, init, rret)
-    kernel2,
-    maxThreads_2 = _kernel_maxthreads(_reduce_kernel_cuda, kargs2,
-        _make_kname(name, "grid_reduce"))
-
-    threads = min(maxThreads_1, maxThreads_2, 512)
-    blocks = cld(N, threads)
-
-    shmem_size = threads * sizeof(init)
-
-    # no fill! — `init` is seeded inside the kernels; every block writes its slot
-    ret = CUDA.CuArray{typeof(init)}(undef, blocks)
-    kargs = _kernel_args(N, op, ret, init, f, x...)
-    kernel1(kargs...; threads = threads, blocks = blocks, shmem = shmem_size)
-
-    kargs = _kernel_args(blocks, op, ret, init, rret)
-    kernel2(kargs...; threads = threads, blocks = 1, shmem = shmem_size)
-
-    CUDA.synchronize()
-
-    return Base.Array(rret)[]
+    reducer = JACC.ParallelReduce{CUDABackend, typeof(init), typeof(op),
+        typeof(N), CUDAReduceWorkspace{typeof(init), JACC.Managed}}(;
+        range = N, op = op, init = init)
+    JACC._parallel_reduce!(reducer, N, f, x...; name = name)
+    return JACC.get_result(reducer)
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
