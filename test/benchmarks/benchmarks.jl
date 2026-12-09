@@ -53,7 +53,7 @@ function axpy_benchmark(name::AbstractString, SIZE)
     x = round.(rand(Float32, SIZE) * 100)
     y = round.(rand(Float32, SIZE) * 100)
     alpha = 2.5
-    dx = JACC.array(x)
+    dx = JACC.array(copy(x)) # the threads backend would alias x itself
     dy = JACC.array(y)
     for bf in JACCBench.axpy_comps
         copyto!(dx, x)
