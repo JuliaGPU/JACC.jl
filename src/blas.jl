@@ -30,6 +30,13 @@ function _nrm2(i, x)
     return @inbounds x[i] * x[i]
 end
 
+function _iamax(i, x)
+    return @inbounds (abs(x[i]), i)
+end
+
+# Keep the larger |x|; on a tie keep the smaller index
+_iamax_op(a, b) = (a[1] > b[1] || (a[1] == b[1] && a[2] < b[2])) ? a : b
+
 function _copy(i, x, y)
     @inbounds y[i] = x[i]
 end
@@ -85,6 +92,13 @@ end
 
 function asum(n::I, x) where {I <: Integer}
     JACC.parallel_reduce(n, _asum, x)
+end
+
+# Returns the 1-based index of the first max |x[i]|, 0 if n < 1
+function iamax(n::I, x) where {I <: Integer}
+    n < 1 && return 0
+    init = (typemin(eltype(x)), typemax(Int))
+    return JACC.parallel_reduce(n, _iamax, x; op = _iamax_op, init = init)[2]
 end
 
 function swap(n::I, x, y) where {I <: Integer}

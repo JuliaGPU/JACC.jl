@@ -51,3 +51,11 @@ function dot_threads((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_threads)
+
+function launch_native(x::Vararg{Any, N}) where {N}
+    Threads.@threads for i in 1:LAUNCH_N
+        launch_body(i, x...)
+    end
+end
+
+synchronize_native() = nothing

@@ -90,3 +90,43 @@ end
     SIZE = JACCBench.getconf().size_2d
     dot_benchmark("DOT 2D", SIZE)
 end
+
+launch_body(i, x...) = nothing
+
+const LAUNCH_N = 64
+const LAUNCHES = 100
+
+function launch_loop(launch::L, sync::S) where {L, S}
+    function loop()
+        for _ in 1:LAUNCHES
+            launch()
+        end
+        sync()
+    end
+end
+
+function launch_set(name, launch, sync)
+    printstyled("\nBenchmarking ", name, ", async\n"; bold = true)
+    run_benchmark_bench(launch_loop(launch, sync))
+    printstyled("\nBenchmarking ", name, ", sync\n"; bold = true)
+    run_benchmark_bench(launch_loop(() -> (launch(); sync()), sync))
+end
+
+function latency_benchmark(nargs, args)
+    print_header("LAUNCH $nargs arguments, $LAUNCHES launches per sample",
+        LAUNCH_N)
+    launch_set("JACC",
+        () -> JACC.parallel_for(;
+            range = LAUNCH_N, f = launch_body, args = args, sync = false),
+        JACC.synchronize)
+    launch_set("native", () -> launch_native(args...), synchronize_native)
+end
+
+@testset "LAUNCH" begin
+    # arrays and scalars in turn; the scalars alternate Int32 and Float32
+    arg(k) = isodd(k) ? JACC.array(zeros(Float32, 4)) :
+             k % 4 == 2 ? Int32(k) : Float32(k)
+    for nargs in (0, 5, 10, 15, 20)
+        latency_benchmark(nargs, ntuple(arg, nargs))
+    end
+end

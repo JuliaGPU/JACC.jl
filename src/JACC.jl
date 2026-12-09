@@ -79,11 +79,13 @@ default_float() = default_float(default_backend_type())
 
 synchronize(; kw...) = synchronize(default_backend_type(); kw...)
 
-@inline function parallel_for(dims::AllDims, f, x...; kw...)
+@inline function parallel_for(
+        dims::AllDims, f::F, x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(f, dims, x...; kw...)
 end
 
-@inline function parallel_for(f, dims::NTuple{N, Integer}, x...; kw...) where {N}
+@inline function parallel_for(f::F, dims::NTuple{N, Integer},
+        x::Vararg{Any, NV}; kw...) where {N, F, NV}
     ids = CartesianIndices(dims)
     @inline function _parallel_for_kernel_1d_nd(i, ids, f, x...)::Nothing
         f(Tuple(@inbounds ids[i])..., x...)
@@ -92,26 +94,31 @@ end
     parallel_for(_parallel_for_kernel_1d_nd, prod(dims), ids, f, x...; kw...)
 end
 
-@inline function parallel_for(f, dims::IDims, x...; kw...)
+@inline function parallel_for(
+        f::F, dims::IDims, x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(f, default_backend_type(), dims, x...; kw...)
 end
 
-@inline function parallel_for(spec::LaunchSpec, dims::AllDims, f, x...; kw...)
+@inline function parallel_for(spec::LaunchSpec, dims::AllDims, f::F,
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(f, spec, dims, x...; kw...)
 end
 
-@inline function parallel_for(spec::LaunchSpec, dims::IDims, f, x...; kw...)
+@inline function parallel_for(spec::LaunchSpec, dims::IDims, f::F,
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(f, spec, dims, x...; kw...)
 end
 
 @inline _range_kernel(i, range, f, x...) = @inbounds f(range[i], x...)
 
-@inline function parallel_for(f, range::AbstractRange, x...; kw...)
+@inline function parallel_for(
+        f::F, range::AbstractRange, x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(_range_kernel, length(range), range, f, x...; kw...)
 end
 
 @inline function parallel_for(
-        f, spec::LaunchSpec, range::AbstractRange, x...; kw...)
+        f::F, spec::LaunchSpec, range::AbstractRange,
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_for(_range_kernel, spec, length(range), range, f, x...; kw...)
 end
 
@@ -122,18 +129,20 @@ struct _RangesKernel{N} end
     @inbounds return args[N + 2](getindex.(rt, args[1:N])..., args[(N + 3):end]...)
 end
 
-@inline function parallel_for(f, range::NTuple{N, AbstractRange}, x...; kw...) where {N}
+@inline function parallel_for(f::F, range::NTuple{N, AbstractRange},
+        x::Vararg{Any, NV}; kw...) where {N, F, NV}
     parallel_for(_RangesKernel{N}(), length.(range), range, f, x...; kw...)
 end
 
-@inline function parallel_for(f, spec::LaunchSpec,
-        range::NTuple{N, AbstractRange}, x...; kw...) where {N}
+@inline function parallel_for(f::F, spec::LaunchSpec,
+        range::NTuple{N, AbstractRange}, x::Vararg{Any, NV}; kw...) where {
+        N, F, NV}
     parallel_for(
         _RangesKernel{N}(), spec, length.(range), range, f, x...; kw...)
 end
 
 @inline function parallel_for(;
-        range::TR, f, args::Tuple, name = nothing, kw...) where {TR}
+        range::TR, f::F, args::Tuple, name = nothing, kw...) where {TR, F}
     parallel_for(f, launch_spec(; kw...), range, args...; name = name)
 end
 
@@ -184,7 +193,8 @@ struct ReduceKernel1DND{T} end
 end
 
 function _parallel_reduce!(
-        reducer::ParallelReduce, dims::NTuple{N, Integer}, f, x...; kw...) where {N}
+        reducer::ParallelReduce, dims::NTuple{N, Integer}, f::F,
+        x::Vararg{Any, NV}; kw...) where {N, F, NV}
     ids = CartesianIndices(dims)
     _parallel_reduce!(reducer, prod(dims),
         ReduceKernel1DND{typeof(reducer.init)}(), ids, f, x...; kw...)
@@ -211,19 +221,23 @@ end
 @inline _resolve_init_type(op, type::Nothing, init) = init
 @inline _resolve_init_type(op, type::Nothing, init::Nothing) = default_init(op)
 
-@inline function parallel_reduce(f, dims::AllDims, x...;
-        type = nothing, op = +, init = nothing, kw...)
+@inline function parallel_reduce(f::F, dims::AllDims, x::Vararg{Any, NV};
+        type = nothing, op::OP = +, init = nothing, kw...) where {F, NV, OP}
     _init = _resolve_init_type(op, type, init)
     return parallel_reduce(
         f, default_backend_type(), dims, x...; op = op, init = _init, kw...)
 end
 
-@inline function parallel_reduce(dims::AllDims, f, x...; kw...)
+@inline function parallel_reduce(
+        dims::AllDims, f::F, x::Vararg{Any, NV}; kw...) where {F, NV}
     return parallel_reduce(f, dims, x...; kw...)
 end
 
-@inline function parallel_reduce(f, spec::LaunchSpec{Backend}, dims::AllDims,
-        x...; type = nothing, op = +, init = nothing, kw...) where {Backend}
+@inline function parallel_reduce(
+        f::F, spec::LaunchSpec{Backend}, dims::AllDims,
+        x::Vararg{Any, NV}; type = nothing, op::OP = +, init = nothing,
+        kw...) where {
+        Backend, F, NV, OP}
     _init = _resolve_init_type(op, type, init)
     _workspace = JACC.reduce_workspace(Backend, _init)
     reducer = ParallelReduce{
@@ -240,32 +254,37 @@ end
 end
 
 @inline function parallel_reduce(
-        spec::LaunchSpec, dims::AllDims, f, x...; kw...)
+        spec::LaunchSpec, dims::AllDims, f::F, x::Vararg{Any, NV}; kw...) where {
+        F, NV}
     return parallel_reduce(f, spec, dims, x...; kw...)
 end
 
-@inline function parallel_reduce(f, range::AbstractRange, x...; kw...)
+@inline function parallel_reduce(
+        f::F, range::AbstractRange, x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_reduce(_range_kernel, length(range), range, f, x...; kw...)
 end
 
 @inline function parallel_reduce(
-        f, range::NTuple{N, AbstractRange}, x...; kw...) where {N}
+        f::F, range::NTuple{N, AbstractRange},
+        x::Vararg{Any, NV}; kw...) where {N, F, NV}
     parallel_reduce(_RangesKernel{N}(), length.(range), range, f, x...; kw...)
 end
 
-@inline function parallel_reduce(f, spec::LaunchSpec{TBackend},
-        range::AbstractRange, x...; kw...) where {TBackend}
+@inline function parallel_reduce(f::F, spec::LaunchSpec{TBackend},
+        range::AbstractRange, x::Vararg{Any, NV}; kw...) where {TBackend, F, NV}
     parallel_reduce(_range_kernel, spec, length(range), range, f, x...; kw...)
 end
 
-@inline function parallel_reduce(f, spec::LaunchSpec{TBackend},
-        range::NTuple{N, AbstractRange}, x...; kw...) where {TBackend, N}
+@inline function parallel_reduce(f::F, spec::LaunchSpec{TBackend},
+        range::NTuple{N, AbstractRange}, x::Vararg{Any, NV}; kw...) where {
+        TBackend, N, F, NV}
     parallel_reduce(
         _RangesKernel{N}(), spec, length.(range), range, f, x...; kw...)
 end
 
-@inline function parallel_reduce(; range::TR, f, args::Tuple,
-        type = nothing, op = +, init = nothing, name = nothing, kw...) where {TR}
+@inline function parallel_reduce(; range::TR, f::F, args::Tuple,
+        type = nothing, op::OP = +, init = nothing, name = nothing,
+        kw...) where {TR, F, OP}
     return parallel_reduce(
         f, launch_spec(; kw...), range, args...; type = type,
         op = op, init = init, name = name)
@@ -279,15 +298,16 @@ elem_access(i, j, a::AbstractMatrix) = a[i, j]
 elem_access(i, j, k, a::AbstractArray{T, 3}) where {T} = a[i, j, k]
 elem_access(args...) = args[end][args[1:(end - 1)]...]
 
-@inline function parallel_reduce(op, a::AbstractArray; range = array_size(a),
-        init = default_init(eltype(a), op), kw...)
+@inline function parallel_reduce(
+        op::OP, a::AbstractArray; range = array_size(a),
+        init = default_init(eltype(a), op), kw...) where {OP}
     return parallel_reduce(elem_access, range, a; op = op, init = init, kw...)
 end
 
 @inline parallel_reduce(a::AbstractArray; kw...) = parallel_reduce(+, a; kw...)
 
-@inline function parallel_reduce(spec::LaunchSpec, op, a::AbstractArray;
-        init = default_init(eltype(a), op), kw...)
+@inline function parallel_reduce(spec::LaunchSpec, op::OP, a::AbstractArray;
+        init = default_init(eltype(a), op), kw...) where {OP}
     return parallel_reduce(
         elem_access, spec, array_size(a), a; op = op, init = init, kw...)
 end

@@ -35,14 +35,16 @@ JACC.default_stream(::Type{ThreadsBackend}) = nothing
 
 JACC.create_stream(::Type{ThreadsBackend}) = nothing
 
-@inline function JACC.parallel_for(f, ::Type{ThreadsBackend}, N::Integer, x...; kw...)
+@inline function JACC.parallel_for(f::F, ::Type{ThreadsBackend}, N::Integer,
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     @maybe_threaded for i in 1:N
         f(i, x...)
     end
 end
 
 @inline function JACC.parallel_for(
-        f, spec::LaunchSpec{ThreadsBackend}, N::Integer, x...; kw...)
+        f::F, spec::LaunchSpec{ThreadsBackend}, N::Integer,
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     if spec.threads == 0
         JACC.parallel_for(f, ThreadsBackend, N, x...)
     else
@@ -53,28 +55,30 @@ end
 end
 
 @inline function JACC.parallel_for(
-        f, ::Type{ThreadsBackend}, (M, N)::NTuple{2, Integer}, x...; kw...)
+        f::F, ::Type{ThreadsBackend}, (M, N)::NTuple{2, Integer},
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     @maybe_threaded for ij in CartesianIndices((M, N))
         f(ij[1], ij[2], x...)
     end
 end
 
-@inline function JACC.parallel_for(f, spec::LaunchSpec{ThreadsBackend},
-        (M, N)::NTuple{2, Integer}, x...; kw...)
+@inline function JACC.parallel_for(f::F, spec::LaunchSpec{ThreadsBackend},
+        (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; kw...) where {F, NV}
     ids = CartesianIndices((M, N))
     JACC.parallel_for(i -> f(ids[i][1], ids[i][2], x...),
         JACC.launch_spec(threads = prod(spec.threads)), length(ids))
 end
 
 @inline function JACC.parallel_for(
-        f, ::Type{ThreadsBackend}, (L, M, N)::NTuple{3, Integer}, x...; kw...)
+        f::F, ::Type{ThreadsBackend}, (L, M, N)::NTuple{3, Integer},
+        x::Vararg{Any, NV}; kw...) where {F, NV}
     @maybe_threaded for ijk in CartesianIndices((L, M, N))
         f(ijk[1], ijk[2], ijk[3], x...)
     end
 end
 
-@inline function JACC.parallel_for(f, spec::LaunchSpec{ThreadsBackend},
-        (L, M, N)::NTuple{3, Integer}, x...; kw...)
+@inline function JACC.parallel_for(f::F, spec::LaunchSpec{ThreadsBackend},
+        (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV}; kw...) where {F, NV}
     ids = CartesianIndices((L, M, N))
     JACC.parallel_for(i -> f(ids[i][1], ids[i][2], ids[i][3], x...),
         JACC.launch_spec(threads = prod(spec.threads)), length(ids))
@@ -128,7 +132,8 @@ end
 end
 
 @inline function JACC._parallel_reduce!(
-        reducer::JACC.ParallelReduce{ThreadsBackend}, N::Integer, f, x...; kw...)
+        reducer::JACC.ParallelReduce{ThreadsBackend}, N::Integer, f::F, x::Vararg{
+            Any, NV}; kw...) where {F, NV}
     if Threads.nthreads() == 1
         _serial_reduce!(reducer, N, f, x...)
     else
@@ -138,8 +143,9 @@ end
 end
 
 @inline function JACC.parallel_reduce(
-        f, ::Type{ThreadsBackend}, N::Integer, x...; op, init, kw...)
-    reducer = JACC.reducer(
+        f::F, ::Type{ThreadsBackend}, N::Integer,
+        x::Vararg{Any, NV}; op::OP, init, kw...) where {F, NV, OP}
+    reducer = JACC.reducer(;
         backend = ThreadsBackend, range = N, op = op, init = init)
     reducer(f, x...)
     return JACC.get_result(reducer)
@@ -182,7 +188,8 @@ end
 
 @inline function JACC._parallel_reduce!(
         reducer::JACC.ParallelReduce{ThreadsBackend},
-        (M, N)::NTuple{2, Integer}, f, x...; kw...)
+        (M, N)::NTuple{2, Integer}, f::F, x::Vararg{Any, NV}; kw...) where {
+        F, NV}
     if Threads.nthreads() == 1
         _serial_reduce!(reducer, (M, N), f, x...)
     else
@@ -191,8 +198,9 @@ end
     return nothing
 end
 
-@inline function JACC.parallel_reduce(f, ::Type{ThreadsBackend},
-        (M, N)::NTuple{2, Integer}, x...; op, init, kw...)
+@inline function JACC.parallel_reduce(f::F, ::Type{ThreadsBackend},
+        (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; op::OP, init, kw...) where {
+        F, NV, OP}
     dims = (M, N)
     reducer = JACC.reducer(
         backend = ThreadsBackend, range = dims, op = op, init = init)
@@ -201,8 +209,9 @@ end
 end
 
 @inline function JACC.parallel_reduce(
-        f, ::Type{ThreadsBackend}, dims::NTuple{N, Integer},
-        x...; op, init, kw...)::typeof(init) where {N}
+        f::F, ::Type{ThreadsBackend}, dims::NTuple{N, Integer},
+        x::Vararg{Any, NV}; op::OP, init, kw...)::typeof(init) where {
+        N, F, NV, OP}
     ids = CartesianIndices(dims)
     return JACC.parallel_reduce(
         JACC.ReduceKernel1DND{typeof(init)}(), prod(dims), ids, f,
