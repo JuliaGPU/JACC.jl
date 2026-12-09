@@ -691,11 +691,14 @@ end
     @test sq_before≈JACC.to_host(jxr) .^ 2 .+ JACC.to_host(jyr) .^ 2 rtol=1e-5
 
     # Both degenerate branches must return rather than throw.
-    for (a, b) in ((3.0, 4.0), (3.0, 0.0), (0.0, 4.0))
+    for (a, b) in ((3.0, 4.0), (4.0, -3.0), (3.0, 0.0), (0.0, -4.0))
         r, z, c1, s1 = JACC.BLAS.rotg(a, b)
-        @test r≈hypot(a, b) rtol=1e-8
+        @test abs(r)≈hypot(a, b) rtol=1e-8
         @test c1^2 + s1^2≈1.0 rtol=1e-8
         @test isfinite(z)
+        # rot with the rotg output must give (r, 0)
+        @test c1 * a + s1 * b≈r rtol=1e-8
+        @test -s1 * a + c1 * b≈0.0 atol=1e-8
     end
 end
 
