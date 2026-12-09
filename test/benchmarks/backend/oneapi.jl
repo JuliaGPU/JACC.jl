@@ -38,16 +38,8 @@ end
 
 push!(JACCBench.axpy_comps, axpy_oneapi)
 
-function dot_oneapi_kernel(SIZE::Integer, ret, x, y)
-    shared_mem = oneLocalArray(Float32, 256)
-    i = get_global_id()
-    ti = get_local_id()
-    tmp::Float32 = 0.0
-    shared_mem[ti] = 0.0
-    if i <= SIZE
-        @inbounds tmp = x[i] * y[i]
-        @inbounds shared_mem[ti] = tmp
-    end
+# Sums shared_mem[1:256] into shared_mem[1].
+function block_sum_oneapi!(shared_mem, ti)
     barrier()
     if (ti <= 128)
         @inbounds shared_mem[ti] += shared_mem[ti + 128]
@@ -79,6 +71,35 @@ function dot_oneapi_kernel(SIZE::Integer, ret, x, y)
     barrier()
     if (ti == 1)
         @inbounds shared_mem[ti] += shared_mem[ti + 1]
+    end
+    return nothing
+end
+
+function dot_oneapi_kernel(SIZE::Integer, ret, x, y)
+    shared_mem = oneLocalArray(Float32, 256)
+    i = get_global_id()
+    ti = get_local_id()
+    shared_mem[ti] = 0.0
+    if i <= SIZE
+        @inbounds shared_mem[ti] = x[i] * y[i]
+    end
+    block_sum_oneapi!(shared_mem, ti)
+    if (ti == 1)
+        ret[get_group_id()] = shared_mem[ti]
+    end
+    return nothing
+end
+
+function sum_oneapi_kernel(SIZE::Integer, ret, x)
+    shared_mem = oneLocalArray(Float32, 256)
+    i = get_global_id()
+    ti = get_local_id()
+    shared_mem[ti] = 0.0
+    if i <= SIZE
+        @inbounds shared_mem[ti] = x[i]
+    end
+    block_sum_oneapi!(shared_mem, ti)
+    if (ti == 1)
         ret[get_group_id()] = shared_mem[ti]
     end
     return nothing
@@ -132,18 +153,20 @@ function oneapi_reduce_kernel(SIZE::Integer, red, ret)
     return nothing
 end
 
-function dot_oneapi(SIZE::Integer, x, y)
-    numItems = 256
-    items = numItems
+function reduce_oneapi(kernel_f, SIZE::Integer, x...)
+    items = 256
     groups = cld(SIZE, items)
     ret = oneAPI.zeros(Float32, groups)
     rret = oneAPI.zeros(Float32, 1)
-    @oneapi items=items groups=groups dot_oneapi_kernel(SIZE, ret, x, y)
+    @oneapi items=items groups=groups kernel_f(SIZE, ret, x...)
     oneAPI.synchronize()
     @oneapi items=items groups=1 oneapi_reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
     return Base.Array(rret)[]
 end
+
+dot_oneapi(SIZE::Integer, x, y) = reduce_oneapi(dot_oneapi_kernel, SIZE, x, y)
+sum_oneapi(SIZE::Integer, x) = reduce_oneapi(sum_oneapi_kernel, SIZE, x)
 
 function dot_oneapi_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
     shared_mem = oneLocalArray(Float32, 16 * 16)
@@ -295,6 +318,7 @@ function dot_oneapi((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_oneapi)
+push!(JACCBench.sum_comps, sum_oneapi)
 
 launch_native_kernel(x...) = nothing
 
