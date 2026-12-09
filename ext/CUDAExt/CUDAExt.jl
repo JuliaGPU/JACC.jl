@@ -387,8 +387,13 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
         _make_kname(name, "grid_reduce"))
 
     threads = min(maxThreads_1, maxThreads_2, 512)
-    blocks = cld(N, threads)
     shmem_size = threads * sizeof(init)
+    # Launch enough blocks to fill all SMs once. If N is small, launch no more
+    # threads than the number of elements. Launch at least one block, so that
+    # N = 0 still writes init to the result.
+    blocks = max(1, min(cld(N, threads),
+        CUDA.active_blocks(kernel1.fun, threads; shmem = shmem_size) *
+        attribute(device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)))
 
     _init!(wk, blocks, init)
 
@@ -522,12 +527,14 @@ function _parallel_reduce_cuda(N, op, ret, init, f, x...)
     shared_mem = CuDynamicSharedArray(eltype(ret), shmem_length)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ti = threadIdx().x
-    @inbounds shared_mem[ti] = init
 
-    if i <= N
-        tmp = @inline f(i, x...)
-        @inbounds shared_mem[ti] = tmp
+    # Each thread accumulates elements in a register before the tree reduction.
+    tmp::eltype(ret) = init
+    while i <= N
+        tmp = op(tmp, @inline f(i, x...))
+        i += gridDim().x * blockDim().x
     end
+    @inbounds shared_mem[ti] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front

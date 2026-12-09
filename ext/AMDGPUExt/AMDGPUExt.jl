@@ -365,6 +365,18 @@ JACC.get_result(wk::AMDGPUReduceWorkspace) = Base.Array(wk.ret)[]
 _make_kname(base::AbstractString, sfx::AbstractString) = base * "__" * sfx
 _make_kname(::Nothing, ::AbstractString) = nothing
 
+# How many thread blocks fit on a CU at once.
+function _blocks_per_cu(kernel, threads, shmem_size)
+    n = Ref{Cint}()
+    HIP.hipModuleOccupancyMaxActiveBlocksPerMultiprocessor(
+        n, kernel.fun, threads, shmem_size)
+    return Int(n[])
+end
+
+function _cu_count()
+    HIP.attribute(AMDGPU.device(), HIP.hipDeviceAttributeMultiprocessorCount)
+end
+
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
         N::Integer, f::F, x::Vararg{Any, NV}; name = nothing) where {F, NV}
     wk = reducer.workspace
@@ -382,8 +394,12 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{AMDGPUBackend},
         _make_kname(name, "grid_reduce"))
 
     threads = min(threads1, threads2, 512)
-    blocks = cld(N, threads)
     shmem_size = threads * sizeof(init)
+    # Launch enough blocks to fill all CUs once. If N is small, launch no more
+    # threads than the number of elements. Launch at least one block, so that
+    # N = 0 still writes init to the result.
+    max_blocks = _blocks_per_cu(kernel1, threads, shmem_size) * _cu_count()
+    blocks = max(1, min(cld(N, threads), max_blocks))
 
     _init!(wk, blocks, init)
 
@@ -517,12 +533,14 @@ end
     shared_mem = @ROCDynamicLocalArray(eltype(ret), shmem_length, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ti = workitemIdx().x
-    @inbounds shared_mem[ti] = init
 
-    if i <= N
-        tmp = @inline f(i, x...)
-        @inbounds shared_mem[ti] = tmp
+    # Each thread accumulates elements in a register before the tree reduction.
+    tmp::eltype(ret) = init
+    while i <= N
+        tmp = op(tmp, @inline f(i, x...))
+        i += gridGroupDim().x * workgroupDim().x
     end
+    @inbounds shared_mem[ti] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
