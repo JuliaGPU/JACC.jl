@@ -336,7 +336,7 @@ end
 
 function JACC.reduce_workspace(::AMDGPUTag, init::T) where {T}
     AMDGPUReduceWorkspace{T, JACC.Managed}(
-        AMDGPU.ROCArray{T}(undef, 0), AMDGPU.ROCArray([init]))
+        AMDGPU.ROCArray{T}(undef, 0), AMDGPU.ROCArray{T}(undef, 1))
 end
 
 function JACC.reduce_workspace(::AMDGPUTag, tmp::AMDGPU.ROCArray{T},

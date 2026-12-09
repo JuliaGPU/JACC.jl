@@ -341,7 +341,7 @@ end
 
 function JACC.reduce_workspace(::CUDATag, init::T) where {T}
     CUDAReduceWorkspace{T, JACC.Managed}(
-        CUDA.CuArray{T}(undef, 0), CUDA.CuArray([init]))
+        CUDA.CuArray{T}(undef, 0), CUDA.CuArray{T}(undef, 1))
 end
 
 function JACC.reduce_workspace(::CUDATag, tmp::CUDA.CuArray{T},
