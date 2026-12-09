@@ -39,7 +39,7 @@ end
 push!(JACCBench.axpy_comps, axpy_amdgpu)
 
 function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
-    shared_mem = @ROCDynamicLocalArray(Float64, 512)
+    shared_mem = @ROCDynamicLocalArray(Float64, 512, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ti = workitemIdx().x
     tmp::Float64 = 0.0
@@ -91,7 +91,7 @@ function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
 end
 
 function amdgpu_reduce_kernel(SIZE::Integer, red, ret)
-    shared_mem = @ROCDynamicLocalArray(Float64, 512)
+    shared_mem = @ROCDynamicLocalArray(Float64, 512, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ii = i
     tmp::Float64 = 0.0
@@ -155,7 +155,7 @@ function dot_amdgpu(SIZE::Integer, x, y)
 end
 
 function dot_amdgpu_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
-    shared_mem = @ROCDynamicLocalArray(Float64, 16*16)
+    shared_mem = @ROCDynamicLocalArray(Float64, 16*16, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     ti = workitemIdx().x
@@ -199,7 +199,7 @@ function dot_amdgpu_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
 end
 
 function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
-    shared_mem = @ROCDynamicLocalArray(Float64, 16*16)
+    shared_mem = @ROCDynamicLocalArray(Float64, 16*16, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     ii = i
