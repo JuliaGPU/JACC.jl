@@ -671,7 +671,7 @@ function _reduce_kernel_cuda_MN((M, N), op, red, init, ret)
     return nothing
 end
 
-function JACC.shared(::CUDATag, x::AbstractVector)
+@inline function JACC.shared(::CUDATag, x::AbstractVector)
     len = length(x)
     shmem = CuDynamicSharedArray(eltype(x), len)
     # 1D kernel or 2D kernel at y == 1 (to avoid concurrent writes)
@@ -684,7 +684,7 @@ function JACC.shared(::CUDATag, x::AbstractVector)
     return shmem
 end
 
-function JACC.shared(::CUDATag, x::AbstractMatrix)
+@inline function JACC.shared(::CUDATag, x::AbstractMatrix)
     len = length(x)
     shmem = CuDynamicSharedArray(eltype(x), size(x))
     num_threads = blockDim().x * blockDim().y

@@ -71,7 +71,7 @@ launch_spec(; kw...) = LaunchSpec{default_backend_type()}(; kw...)
 
 default_float(::Any) = Float64
 
-shared(x::AbstractArray) = shared(default_backend_type(), x)
+@inline shared(x::AbstractArray) = shared(default_backend_type(), x)
 
 sync_workgroup() = sync_workgroup(default_backend_type())
 

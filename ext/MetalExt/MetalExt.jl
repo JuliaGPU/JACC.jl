@@ -500,7 +500,7 @@ function JACC.default_float(::MetalTag)
     return Float32
 end
 
-function JACC.shared(::MetalTag, x::AbstractArray)
+@inline function JACC.shared(::MetalTag, x::AbstractArray)
     shmem = Metal.mtl(x; storage = Metal.SharedStorage)
     # Metal.threadgroup_barrier(Metal.MemoryFlagThreadGroup)
     return shmem

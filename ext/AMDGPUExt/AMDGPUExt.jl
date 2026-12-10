@@ -666,7 +666,7 @@ function _reduce_kernel_amdgpu_MN((M, N), op, red, init, ret)
     return nothing
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractVector)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractVector)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), len)
     # 1D kernel or 2D kernel at y == 1 (to avoid concurrent writes)
@@ -679,7 +679,7 @@ function JACC.shared(::AMDGPUTag, x::AbstractVector)
     return shmem
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), size(x))
     num_threads = workgroupDim().x * workgroupDim().y
@@ -702,7 +702,7 @@ function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
     return shmem
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractArray)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractArray)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), size(x))
     num_threads = workgroupDim().x * workgroupDim().y
