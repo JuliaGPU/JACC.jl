@@ -1,7 +1,7 @@
 
 module JACC
 
-import Atomix: @atomic
+import Atomix: @atomic, @atomicswap, @atomicreplace
 
 # module to set backend preferences
 include("preferences.jl")
@@ -27,7 +27,7 @@ include("experimental/experimental.jl")
 
 export array_type, array
 export default_float
-export @atomic
+export @atomic, @atomicswap, @atomicreplace
 export parallel_for, parallel_reduce
 export shared
 export LaunchSpec

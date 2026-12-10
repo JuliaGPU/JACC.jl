@@ -204,6 +204,43 @@ end
     # @test Base.Array(counter)[1,1,1] == N
 end
 
+@testset "AtomicSwap" begin
+    function swap_ids!(i, a, olds)
+        @inbounds olds[i] = JACC.@atomicswap a[1] = i
+    end
+
+    N = 1000
+    a = JACC.to_device(Int32[0])
+    olds = JACC.zeros(Int32, N)
+    JACC.parallel_for(N, swap_ids!, a, olds)
+
+    # every written value and 0 show up exactly once
+    @test sort([JACC.to_host(olds); JACC.to_host(a)]) == 0:N
+end
+
+@testset "AtomicReplace" begin
+    # item i replaces a[1] with i if a[1] is still 0
+    function replace_once!(i, a, olds, wins)
+        r = JACC.@atomicreplace a[1] 0 => i
+        @inbounds olds[i] = r.old
+        r.success && JACC.@atomic wins[1] += 1
+    end
+
+    # the first item to run wins; a[1] never returns to 0, so all others fail
+    N = 1000
+    a = JACC.to_device(Int32[0])
+    olds = JACC.zeros(Int32, N)
+    wins = JACC.to_device(Int32[0])
+    JACC.parallel_for(N, replace_once!, a, olds, wins)
+    w = JACC.to_host(a)[1]
+    olds_h = JACC.to_host(olds)
+
+    @test JACC.to_host(wins)[1] == 1       # exactly one success
+    @test 1 <= w <= N                      # winner's id
+    @test olds_h[w] == 0                   # the winner found 0
+    @test count(==(w), olds_h) == N - 1    # all the others found w
+end
+
 @testset "reduce" begin
     a = JACC.to_device([1 for i in 1:10])
     @test JACC.parallel_reduce(a) == 10
