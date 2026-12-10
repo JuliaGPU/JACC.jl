@@ -56,22 +56,20 @@ function rotg(a, b)
     if abs(b) == 0
         c = 1.0
         s = 0.0
-        r = abs(a)
+        r = a
         z = s
     elseif abs(a) == 0
         c = 0.0
-        s = -sign(b)
-        r = abs(b)
+        s = 1.0
+        r = b
         z = 1.0
     else
-        r = sqrt(a * a + b * b)
+        r = copysign(sqrt(a * a + b * b), abs(a) > abs(b) ? a : b)
         c = a / r
-        s = -b / r
+        s = b / r
         z = s
-        if c != 0
+        if abs(b) >= abs(a)
             z = 1 / c
-        else
-            z = 1
         end
     end
     a = r
