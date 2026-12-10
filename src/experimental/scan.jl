@@ -3,12 +3,14 @@ import JACC: AllDims, default_backend_type
 @inline _resolve_init_type(op, init::Nothing) = JACC.default_init(op)
 @inline _resolve_init_type(op, init) = init
 
-@inline function parallel_scan(f, dims::AllDims, x...; op = +, init = nothing)
+@inline function parallel_scan(f::F, dims::AllDims, x::Vararg{Any, NV};
+        op::OP = +, init = nothing) where {F, NV, OP}
     _init = _resolve_init_type(op, init)
     return parallel_scan(f, default_backend_type(), dims, x...; op = op, init = _init)
 end
 
-@inline function parallel_scan(dims::AllDims, f, x...; kw...)
+@inline function parallel_scan(
+        dims::AllDims, f::F, x::Vararg{Any, NV}; kw...) where {F, NV}
     return parallel_scan(f, dims, x...; kw...)
 end
 
@@ -18,7 +20,8 @@ end
     @inbounds f(range[i], partial, is_final, x...)
 end
 
-@inline function parallel_scan(f, range::AbstractRange, x...; kw...)
+@inline function parallel_scan(
+        f::F, range::AbstractRange, x::Vararg{Any, NV}; kw...) where {F, NV}
     parallel_scan(_range_scan_kernel, length(range), range, f, x...; kw...)
 end
 
@@ -56,8 +59,8 @@ end
     @inbounds partial[] = f.op(partial[], a[i])
 end
 
-@inline function parallel_scan(op, a::AbstractArray;
-        init = default_init(eltype(a), op), inclusive = true, kw...)
+@inline function parallel_scan(op::OP, a::AbstractArray;
+        init = default_init(eltype(a), op), inclusive = true, kw...) where {OP}
     if inclusive
         parallel_scan(ElemScanInclusive(op), array_size(a), a; op = op,
             init = init, kw...)

@@ -662,6 +662,12 @@ end
     r2 = JACC.BLAS.nrm2(1_000, jx)
     @test r1≈r2 atol=1e-8
 
+    xi = [1.0, -7.0, 3.0, 7.0, -2.0]
+    @test JACC.BLAS.iamax(5, JACC.array(xi)) == argmax(abs.(xi)) == 2
+    xi = collect(range(-1.0, 1.0; length = 1_000)) .* 3
+    @test JACC.BLAS.iamax(1_000, JACC.array(xi)) == argmax(abs.(xi))
+    @test JACC.BLAS.iamax(0, JACC.array(xi)) == 0
+
     seq_swap(1_000, x, y1)
     JACC.BLAS.swap(1_000, jx, jy1)
     @test x == JACC.to_host(jx)
@@ -691,11 +697,14 @@ end
     @test sq_before≈JACC.to_host(jxr) .^ 2 .+ JACC.to_host(jyr) .^ 2 rtol=1e-5
 
     # Both degenerate branches must return rather than throw.
-    for (a, b) in ((3.0, 4.0), (3.0, 0.0), (0.0, 4.0))
+    for (a, b) in ((3.0, 4.0), (4.0, -3.0), (3.0, 0.0), (0.0, -4.0))
         r, z, c1, s1 = JACC.BLAS.rotg(a, b)
-        @test r≈hypot(a, b) rtol=1e-8
+        @test abs(r)≈hypot(a, b) rtol=1e-8
         @test c1^2 + s1^2≈1.0 rtol=1e-8
         @test isfinite(z)
+        # rot with the rotg output must give (r, 0)
+        @test c1 * a + s1 * b≈r rtol=1e-8
+        @test -s1 * a + c1 * b≈0.0 atol=1e-8
     end
 
     # H must zero y1 and satisfy H * inv(D) * H' == inv(D_new)

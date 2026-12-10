@@ -1,7 +1,8 @@
 using MetalExt: _kernel_maxthreads, _make_kname, MetalTag
 
-function JACC.Experimental.parallel_scan(f, ::MetalTag, N::Integer, x...;
-        op, init, name = nothing)
+function JACC.Experimental.parallel_scan(
+        f::F, ::MetalTag, N::Integer, x::Vararg{Any, NV};
+        op::OP, init, name = nothing) where {F, NV, OP}
     red_inst = Metal.MtlArray{typeof(init)}(undef, 0)
 
     kargs1 = (Val(512), N, op, red_inst, init, f, x...)
