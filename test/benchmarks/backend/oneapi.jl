@@ -90,13 +90,9 @@ function oneapi_reduce_kernel(SIZE::Integer, red, ret)
         i = get_global_id()
         ii = i
         tmp::Float32 = 0.0
-        if SIZE > 256
-            while ii <= SIZE
-                tmp += red[ii]
-                ii += 256
-            end
-        else
-            tmp = red[i]
+        while ii <= SIZE
+            tmp += red[ii]
+            ii += 256
         end
         shared_mem[i] = tmp
         barrier()
@@ -138,13 +134,13 @@ end
 
 function dot_oneapi(SIZE::Integer, x, y)
     numItems = 256
-    items = min(SIZE, numItems)
+    items = numItems
     groups = cld(SIZE, items)
     ret = oneAPI.zeros(Float32, groups)
     rret = oneAPI.zeros(Float32, 1)
     @oneapi items=items groups=groups dot_oneapi_kernel(SIZE, ret, x, y)
     oneAPI.synchronize()
-    @oneapi items=items groups=1 oneapi_reduce_kernel(SIZE, ret, rret)
+    @oneapi items=items groups=1 oneapi_reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
     return Base.Array(rret)[]
 end
@@ -295,7 +291,7 @@ function dot_oneapi((M, N)::NTuple{2, Integer}, x, y)
     oneAPI.synchronize()
     @oneapi items=items groups=(1, 1) reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
-    return rret
+    return Base.Array(rret)[]
 end
 
 push!(JACCBench.dot_comps, dot_oneapi)

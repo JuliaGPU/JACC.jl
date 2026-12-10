@@ -55,6 +55,11 @@ function axpy_benchmark(name::AbstractString, SIZE)
     alpha = 2.5
     dx = JACC.array(x)
     dy = JACC.array(y)
+    for bf in JACCBench.axpy_comps
+        copyto!(dx, x)
+        bf(SIZE, alpha, dx, dy)
+        @test Array(dx) ≈ x .+ alpha .* y
+    end
     run_benchmark_set(JACCBench.axpy_comps, SIZE, alpha, dx, dy)
 end
 
@@ -78,6 +83,9 @@ function dot_benchmark(name::AbstractString, SIZE)
     print_header(name, SIZE)
     x = JACC.ones(SIZE)
     y = JACC.ones(SIZE)
+    for bf in JACCBench.dot_comps
+        @test bf(SIZE, x, y) ≈ prod(SIZE)
+    end
     run_benchmark_set(JACCBench.dot_comps, SIZE, x, y)
 end
 
