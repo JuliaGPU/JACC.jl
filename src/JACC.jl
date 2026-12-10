@@ -88,7 +88,7 @@ end
         x::Vararg{Any, NV}; kw...) where {N, F, NV}
     ids = CartesianIndices(dims)
     @inline function _parallel_for_kernel_1d_nd(i, ids, f, x...)::Nothing
-        f(Tuple(@inbounds ids[i])..., x...)
+        @inline f(Tuple(@inbounds ids[i])..., x...)
         return nothing
     end
     parallel_for(_parallel_for_kernel_1d_nd, prod(dims), ids, f, x...; kw...)
@@ -109,7 +109,7 @@ end
     parallel_for(f, spec, dims, x...; kw...)
 end
 
-@inline _range_kernel(i, range, f, x...) = @inbounds f(range[i], x...)
+@inline _range_kernel(i, range, f, x...) = @inbounds @inline f(range[i], x...)
 
 @inline function parallel_for(
         f::F, range::AbstractRange, x::Vararg{Any, NV}; kw...) where {F, NV}
@@ -126,7 +126,8 @@ struct _RangesKernel{N} end
 
 @inline function (::_RangesKernel{N})(args...) where {N}
     @inbounds rt = args[N + 1]
-    @inbounds return args[N + 2](getindex.(rt, args[1:N])..., args[(N + 3):end]...)
+    @inbounds f = args[N + 2]
+    @inbounds return @inline f(getindex.(rt, args[1:N])..., args[(N + 3):end]...)
 end
 
 @inline function parallel_for(f::F, range::NTuple{N, AbstractRange},
@@ -189,7 +190,7 @@ end
 struct ReduceKernel1DND{T} end
 
 @inline function (::ReduceKernel1DND{T})(i, ids, f, x...)::T where {T}
-    return f(Tuple(@inbounds ids[i])..., x...)::T
+    return (@inline f(Tuple(@inbounds ids[i])..., x...))::T
 end
 
 function _parallel_reduce!(
