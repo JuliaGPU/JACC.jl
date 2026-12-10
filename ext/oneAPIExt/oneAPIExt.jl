@@ -68,7 +68,7 @@ abstract type BlockIndexer2D end
 
 struct BlockIndexerBasic <: BlockIndexer2D end
 
-function (blkIter::BlockIndexerBasic)()
+@inline function (blkIter::BlockIndexerBasic)()
     i = get_global_id(1)
     j = get_global_id(2)
     return (i, j)
@@ -76,7 +76,7 @@ end
 
 struct BlockIndexerSwapped <: BlockIndexer2D end
 
-function (blkIter::BlockIndexerSwapped)()
+@inline function (blkIter::BlockIndexerSwapped)()
     j = get_global_id(1)
     i = get_global_id(2)
     return (i, j)

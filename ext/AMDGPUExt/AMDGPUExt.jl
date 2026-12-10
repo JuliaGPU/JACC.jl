@@ -124,7 +124,7 @@ abstract type BlockIndexer2D end
 struct BlockIndexerBasic <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerBasic)()
+@inline function (blkIter::BlockIndexerBasic)()
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     return (i, j)
@@ -134,7 +134,7 @@ end
 struct BlockIndexerSwapped <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerSwapped)()
+@inline function (blkIter::BlockIndexerSwapped)()
     j = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     i = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     return (i, j)
