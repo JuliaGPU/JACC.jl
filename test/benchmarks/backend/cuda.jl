@@ -49,8 +49,8 @@ function dot_cuda_kernel(SIZE::Integer, ret, x, y)
     if i <= SIZE
         tmp = @inbounds x[i] * y[i]
         shared_mem[threadIdx().x] = tmp
-        sync_threads()
     end
+    sync_threads()
     if (ti <= 256)
         shared_mem[ti] += shared_mem[ti + 256]
     end
@@ -95,13 +95,9 @@ function cuda_reduce_kernel(SIZE::Integer, red, ret)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ii = i
     tmp::Float64 = 0.0
-    if SIZE > 512
-        while ii <= SIZE
-            tmp += @inbounds red[ii]
-            ii += 512
-        end
-    else
-        tmp = @inbounds red[i]
+    while ii <= SIZE
+        tmp += @inbounds red[ii]
+        ii += 512
     end
     shared_mem[i] = tmp
     sync_threads()
@@ -146,7 +142,7 @@ end
 
 function dot_cuda(SIZE::Integer, x, y)
     maxPossibleThreads = 512
-    threads = min(SIZE, maxPossibleThreads)
+    threads = maxPossibleThreads
     blocks = ceil(Int, SIZE / threads)
     ret = CUDA.zeros(Float64, blocks)
     rret = CUDA.zeros(Float64, 1)
@@ -154,7 +150,7 @@ function dot_cuda(SIZE::Integer, x, y)
         SIZE, ret, x, y)
     CUDA.@sync @cuda threads=threads blocks=1 shmem=512*sizeof(Float64) cuda_reduce_kernel(
         blocks, ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 function dot_cuda_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
@@ -306,7 +302,7 @@ function dot_cuda((M, N)::NTuple{2, Integer}, x, y)
     CUDA.@sync @cuda threads=(Mblocks, Nblocks) blocks=(1, 1) shmem=16*16*
                                                                     sizeof(Float64) cuda_reduce_kernel(
         (Mblocks, Nblocks), ret, rret)
-    return rret
+    return Base.Array(rret)[]
 end
 
 push!(JACCBench.dot_comps, dot_cuda)
