@@ -743,6 +743,18 @@ end
         @test c1 * a + s1 * b≈r rtol=1e-8
         @test -s1 * a + c1 * b≈0.0 atol=1e-8
     end
+
+    # H must zero y1 and satisfy H * inv(D) * H' == inv(D_new)
+    tol = sqrt(eps(JACC.default_float()))
+    for (d1, d2, x1, y1) in ((1.0, 1.0, 3.0, 4.0), (2.0, 1.0, 4.0, 3.0),
+        (1.0, 1.0, 3.0, 0.0), (1e-10, 1.0, 1.0, 1.0), (1e10, 1.0, 1.0, 1.0))
+        d1n, d2n, x1n, (f, h11, h21, h12, h22) = JACC.BLAS.rotmg(d1, d2, x1, y1)
+        @test h11 * x1 + h12 * y1≈x1n rtol=tol
+        @test h21 * x1 + h22 * y1≈0.0 atol=tol
+        @test h11^2 / d1 + h12^2 / d2≈1 / d1n rtol=tol
+        @test h21^2 / d1 + h22^2 / d2≈1 / d2n rtol=tol
+    end
+    @test JACC.BLAS.rotmg(-1.0, 1.0, 3.0, 4.0)[4][1] == -1.0
 end
 
 @testset "Add-2D" begin

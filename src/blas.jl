@@ -48,9 +48,65 @@ function _rot(i, x, y, c, s)
     @inbounds y[i] = -s * xi + c * y[i]
 end
 
-# function _rotmg(i, d1, d2, x1, y1)
+# Computing parameters for a modified Givens Rotation. All parameters here are
+# real scalars. Returns d1, d2, x1 and param = (flag, h11, h21, h12, h22)
+function rotmg(d1, d2, x1, y1)
+    gam = 4096.0
+    gamsq = gam * gam
+    rgamsq = 1 / gamsq
+    p2 = d2 * y1
+    if d1 < 0
+        return 0.0, 0.0, 0.0, (-1.0, 0.0, 0.0, 0.0, 0.0)
+    elseif p2 == 0
+        return d1, d2, x1, (-2.0, 1.0, 0.0, 0.0, 1.0)
+    end
+    p1 = d1 * x1
+    q2 = p2 * y1
+    q1 = p1 * x1
+    if abs(q1) > abs(q2)
+        flag = 0.0
+        h11 = 1.0
+        h21 = -y1 / x1
+        h12 = p2 / p1
+        h22 = 1.0
+        u = 1 - h12 * h21
+        if u <= 0
+            return 0.0, 0.0, 0.0, (-1.0, 0.0, 0.0, 0.0, 0.0)
+        end
+        d1 = d1 / u
+        d2 = d2 / u
+        x1 = x1 * u
+    elseif q2 < 0
+        return 0.0, 0.0, 0.0, (-1.0, 0.0, 0.0, 0.0, 0.0)
+    else
+        flag = 1.0
+        h11 = p1 / p2
+        h21 = -1.0
+        h12 = 1.0
+        h22 = x1 / y1
+        u = 1 + h11 * h22
+        d1, d2 = d2 / u, d1 / u
+        x1 = y1 * u
+    end
+    # Rescale d1 and d2 to stay in [rgamsq, gamsq]
+    while d1 != 0 && (d1 <= rgamsq || d1 >= gamsq)
+        flag = -1.0
+        g = d1 <= rgamsq ? 1 / gam : gam
+        d1 = d1 / (g * g)
+        x1 = x1 * g
+        h11 = h11 * g
+        h12 = h12 * g
+    end
+    while d2 != 0 && (abs(d2) <= rgamsq || abs(d2) >= gamsq)
+        flag = -1.0
+        g = abs(d2) <= rgamsq ? 1 / gam : gam
+        d2 = d2 / (g * g)
+        h21 = h21 * g
+        h22 = h22 * g
+    end
+    return d1, d2, x1, (flag, h11, h21, h12, h22)
+end
 
-# end
 # Computing parameters for a Givens Rotation. All parameters here are real scalars
 function rotg(a, b)
     if abs(b) == 0
