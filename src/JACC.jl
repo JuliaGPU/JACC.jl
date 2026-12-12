@@ -201,6 +201,10 @@ function _parallel_reduce!(
 end
 
 @inline function (reducer::ParallelReduce)(f, x...; kw...)
+    if any(<=(0), reducer.range)
+        fill!(reducer.workspace.ret, reducer.init)
+        return nothing
+    end
     _parallel_reduce!(reducer, reducer.range, f, x...; kw...)
 end
 
@@ -224,6 +228,7 @@ end
 @inline function parallel_reduce(f::F, dims::AllDims, x::Vararg{Any, NV};
         type = nothing, op::OP = +, init = nothing, kw...) where {F, NV, OP}
     _init = _resolve_init_type(op, type, init)
+    all(>(0), dims) || return _init
     return parallel_reduce(
         f, default_backend_type(), dims, x...; op = op, init = _init, kw...)
 end
