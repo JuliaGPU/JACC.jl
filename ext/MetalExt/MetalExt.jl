@@ -45,6 +45,7 @@ end
 
 function JACC.parallel_for(f::F, ::MetalTag, N::Integer, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
+    N > 0 || return nothing
     kargs = (N, f, x...)
     kernel, max_threads = _kernel_maxthreads(_parallel_for_metal, kargs, name)
     threads = min(N, max_threads)
@@ -56,6 +57,7 @@ end
 function JACC.parallel_for(
         f::F, ::MetalTag, (M, N)::NTuple{2, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    (M > 0 && N > 0) || return nothing
     maxItems = 32
     Mthreads = min(M, maxItems)
     Nthreads = min(N, maxItems)
@@ -73,6 +75,7 @@ end
 function JACC.parallel_for(
         f::F, ::MetalTag, (L, M, N)::NTuple{3, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     maxItems = 32
     Lthreads = min(L, maxItems)
     Mthreads = min(M, maxItems)
@@ -92,6 +95,7 @@ end
 function JACC.parallel_for(
         f::F, spec::LaunchSpec{MetalBackend}, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    N > 0 || return nothing
     kargs = (N, f, x...)
     kernel, max_threads = _kernel_maxthreads(_parallel_for_metal, kargs, name)
     if spec.threads == 0
@@ -113,6 +117,7 @@ function JACC.parallel_for(
         f::F, spec::LaunchSpec{MetalBackend},
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
+    (M > 0 && N > 0) || return nothing
     if spec.threads == 0
         maxItems = 32
         Mthreads = min(M, maxItems)
@@ -138,6 +143,7 @@ function JACC.parallel_for(
         f::F, spec::LaunchSpec{MetalBackend},
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     if spec.threads == 0
         maxItems = 32
         Lthreads = min(L, maxItems)
