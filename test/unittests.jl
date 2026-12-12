@@ -843,6 +843,45 @@ end
     @test JACC.to_host(C)≈C_expected rtol=1e-5
 end
 
+@testset "Add-empty" begin
+    function add1!(i, a)
+        @inbounds a[i] += 1
+    end
+
+    function add2!(i, j, a)
+        @inbounds a[i, j] += 1
+    end
+
+    function add3!(i, j, k, a)
+        @inbounds a[i, j, k] += 1
+    end
+
+    a = JACC.zeros(Float32, 4)
+    JACC.parallel_for(0, add1!, a)
+    JACC.parallel_for(JACC.launch_spec(), 0, add1!, a)
+    JACC.parallel_for(JACC.launch_spec(; threads = 1000), 0, add1!, a)
+    @test JACC.to_host(a) == zeros(Float32, 4)
+
+    b = JACC.zeros(Float32, 4, 4)
+    for dims in ((0, 4), (4, 0))
+        JACC.parallel_for(dims, add2!, b)
+        JACC.parallel_for(JACC.launch_spec(), dims, add2!, b)
+    end
+    @test JACC.to_host(b) == zeros(Float32, 4, 4)
+
+    spec = JACC.launch_spec()
+    JACC.parallel_for(spec, (4, 0), add2!, b)
+    JACC.parallel_for(spec, (4, 4), add2!, b)
+    @test JACC.to_host(b) == ones(Float32, 4, 4)
+
+    c = JACC.zeros(Float32, 4, 4, 4)
+    for dims in ((0, 4, 4), (4, 0, 4), (4, 4, 0))
+        JACC.parallel_for(dims, add3!, c)
+        JACC.parallel_for(JACC.launch_spec(), dims, add3!, c)
+    end
+    @test JACC.to_host(c) == zeros(Float32, 4, 4, 4)
+end
+
 @inline function init_add(N)
     dims = ntuple(_ -> 3, N)
     A = JACC.ones(Float32, dims)
