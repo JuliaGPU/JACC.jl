@@ -36,6 +36,7 @@ end
 
 function JACC.parallel_for(f::F, ::oneAPITag, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    N > 0 || return nothing
     kernel = _make_kernel(name, _parallel_for_oneapi, N, f, x...)
     config_items = div(oneAPI.launch_configuration(kernel), 2)
     items = min(N, config_items, 256)
@@ -47,6 +48,7 @@ end
 function JACC.parallel_for(
         f::F, spec::LaunchSpec{oneAPIBackend}, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    N > 0 || return nothing
     kernel = _make_kernel(name, _parallel_for_oneapi, N, f, x...)
     if spec.threads == 0
         maxItems = oneAPI.launch_configuration(kernel)
@@ -99,6 +101,7 @@ end
 function JACC.parallel_for(
         f::F, ::oneAPITag, (M, N)::NTuple{2, Integer},
         x::Vararg{Any, NV}; kw...) where {F, NV}
+    (M > 0 && N > 0) || return nothing
     dev = oneAPI.device()
     props = oneAPI.compute_properties(dev)
     maxBlocks = (x = props.maxGroupCountX, y = props.maxGroupCountY)
@@ -136,6 +139,7 @@ end
 
 function JACC.parallel_for(f::F, spec::LaunchSpec{oneAPIBackend},
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; kw...) where {F, NV}
+    (M > 0 && N > 0) || return nothing
     dev = oneAPI.device()
     props = oneAPI.compute_properties(dev)
     maxBlocks = (x = props.maxGroupCountX, y = props.maxGroupCountY)
@@ -150,6 +154,7 @@ end
 function JACC.parallel_for(
         f::F, ::oneAPITag, (L, M, N)::NTuple{3, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     kernel = _make_kernel(name, _parallel_for_oneapi_LMN, (L, M, N), f, x...)
     maxItems = 8
     Litems = min(L, maxItems)
@@ -167,6 +172,7 @@ end
 function JACC.parallel_for(f::F, spec::LaunchSpec{oneAPIBackend},
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV}; name = nothing) where {
         F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     kernel = _make_kernel(name, _parallel_for_oneapi_LMN, (L, M, N), f, x...)
     if spec.threads == 0
         maxItems = 8

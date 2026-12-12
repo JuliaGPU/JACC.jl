@@ -85,6 +85,7 @@ end
 
 function JACC.parallel_for(f::F, ::AMDGPUTag, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    N > 0 || return nothing
     kargs = _kernel_args(N, f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu, kargs, name)
     config = AMDGPU.launch_configuration(kernel; shmem = shmem_size)
@@ -97,6 +98,7 @@ end
 function JACC.parallel_for(
         f::F, spec::LaunchSpec{AMDGPUBackend}, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    N > 0 || return nothing
     kargs = _kernel_args(N, f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_amdgpu, kargs, name, spec)
@@ -178,6 +180,7 @@ end
 function JACC.parallel_for(
         f::F, ::AMDGPUTag, (M, N)::NTuple{2, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    (M > 0 && N > 0) || return nothing
     dev = AMDGPU.device()
     props = AMDGPU.HIP.properties(dev)
     maxBlocks = (x = props.maxGridSize[1], y = props.maxGridSize[2])
@@ -234,6 +237,7 @@ end
 function JACC.parallel_for(f::F, spec::LaunchSpec{AMDGPUBackend},
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; name = nothing) where {
         F, NV}
+    (M > 0 && N > 0) || return nothing
     dev = AMDGPU.device()
     props = AMDGPU.HIP.properties(dev)
     maxBlocks = (x = props.maxGridSize[1], y = props.maxGridSize[2])
@@ -277,6 +281,7 @@ end
 function JACC.parallel_for(
         f::F, ::AMDGPUTag, (L, M, N)::NTuple{3, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     kargs = _kernel_args((L, M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_amdgpu_LMN, kargs, name)
     numThreads = 32
@@ -294,6 +299,7 @@ end
 function JACC.parallel_for(f::F, spec::LaunchSpec{AMDGPUBackend},
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV}; name = nothing) where {
         F, NV}
+    (L > 0 && M > 0 && N > 0) || return nothing
     kargs = _kernel_args((L, M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_amdgpu_LMN, kargs, name, spec)
