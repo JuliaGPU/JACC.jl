@@ -755,6 +755,18 @@ end
         @test h21^2 / d1 + h22^2 / d2≈1 / d2n rtol=tol
     end
     @test JACC.BLAS.rotmg(-1.0, 1.0, 3.0, 4.0)[4][1] == -1.0
+
+    # rotm: flags 0 and 1 use the implied entries of H, -2 is the identity
+    for (p, h) in (((-1.0, 2.0, 3.0, 4.0, 5.0), (2.0, 3.0, 4.0, 5.0)),
+        ((0.0, 9.0, 3.0, 4.0, 9.0), (1.0, 3.0, 4.0, 1.0)),
+        ((1.0, 2.0, 9.0, 9.0, 5.0), (2.0, -1.0, 1.0, 5.0)),
+        ((-2.0, 9.0, 9.0, 9.0, 9.0), (1.0, 0.0, 0.0, 1.0)))
+        xd = JACC.array([1.0, 2.0])
+        yd = JACC.array([3.0, 4.0])
+        JACC.BLAS.rotm(2, xd, yd, p)
+        @test JACC.to_host(xd)≈h[1] .* [1.0, 2.0] .+ h[3] .* [3.0, 4.0] rtol=tol
+        @test JACC.to_host(yd)≈h[2] .* [1.0, 2.0] .+ h[4] .* [3.0, 4.0] rtol=tol
+    end
 end
 
 @testset "Add-2D" begin

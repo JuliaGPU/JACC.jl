@@ -48,6 +48,12 @@ function _rot(i, x, y, c, s)
     @inbounds y[i] = -s * xi + c * y[i]
 end
 
+function _rotm(i, x, y, h11, h21, h12, h22)
+    @inbounds xi = x[i]
+    @inbounds x[i] = h11 * xi + h12 * y[i]
+    @inbounds y[i] = h21 * xi + h22 * y[i]
+end
+
 # Computing parameters for a modified Givens Rotation. All parameters here are
 # real scalars. Returns d1, d2, x1 and param = (flag, h11, h21, h12, h22)
 function rotmg(d1, d2, x1, y1)
@@ -180,6 +186,22 @@ end
 
 function rot(n::I, x, y, c, s) where {I <: Integer}
     JACC.parallel_for(n, _rot, x, y, c, s)
+end
+
+# param = (flag, h11, h21, h12, h22) as returned by rotmg
+function rotm(n::I, x, y, param) where {I <: Integer}
+    flag, h11, h21, h12, h22 = param
+    if flag == -2
+        return
+    elseif flag == 0
+        h11 = 1
+        h22 = 1
+    elseif flag == 1
+        h21 = -1
+        h12 = 1
+    end
+    T = eltype(x)
+    JACC.parallel_for(n, _rotm, x, y, T(h11), T(h21), T(h12), T(h22))
 end
 
 end # module BLAS
