@@ -53,19 +53,20 @@ struct ElemScanExclusive{Op}
 end
 
 @inline function (f::ElemScanExclusive)(i, partial, is_final, a)
+    @inbounds ai = a[i]
     if is_final
         @inbounds a[i] = partial[]
     end
-    @inbounds partial[] = f.op(partial[], a[i])
+    @inbounds partial[] = f.op(partial[], ai)
 end
 
 @inline function parallel_scan(op::OP, a::AbstractArray;
-        init = default_init(eltype(a), op), inclusive = true, kw...) where {OP}
+        init = JACC.default_init(eltype(a), op), inclusive = true, kw...) where {OP}
     if inclusive
-        parallel_scan(ElemScanInclusive(op), array_size(a), a; op = op,
+        parallel_scan(ElemScanInclusive(op), JACC.array_size(a), a; op = op,
             init = init, kw...)
     else
-        parallel_scan(ElemScanExclusive(op), array_size(a), a; op = op,
+        parallel_scan(ElemScanExclusive(op), JACC.array_size(a), a; op = op,
             init = init, kw...)
     end
 end
