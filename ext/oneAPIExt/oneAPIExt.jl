@@ -68,7 +68,7 @@ abstract type BlockIndexer2D end
 
 struct BlockIndexerBasic <: BlockIndexer2D end
 
-function (blkIter::BlockIndexerBasic)()
+@inline function (blkIter::BlockIndexerBasic)()
     i = get_global_id(1)
     j = get_global_id(2)
     return (i, j)
@@ -76,7 +76,7 @@ end
 
 struct BlockIndexerSwapped <: BlockIndexer2D end
 
-function (blkIter::BlockIndexerSwapped)()
+@inline function (blkIter::BlockIndexerSwapped)()
     j = get_global_id(1)
     i = get_global_id(2)
     return (i, j)
@@ -503,12 +503,12 @@ function _reduce_kernel_oneapi_MN((M, N), op, red, init, ret)
     return nothing
 end
 
-function _make_shared_similar(x::oneDeviceArray{T, N, A}) where {T, N, A}
+@inline function _make_shared_similar(x::oneDeviceArray{T, N, A}) where {T, N, A}
     shmem_data = oneLocalArray(eltype(x), 512)
     return Base.ReshapedArray(shmem_data, size(x), ())
 end
 
-function JACC.shared(::oneAPITag, x::AbstractVector)
+@inline function JACC.shared(::oneAPITag, x::AbstractVector)
     len = length(x)
     shmem = _make_shared_similar(x)
     # 1D kernel or 2D kernel at y == 1 (to avoid concurrent writes)
@@ -521,7 +521,7 @@ function JACC.shared(::oneAPITag, x::AbstractVector)
     return shmem
 end
 
-function JACC.shared(::oneAPITag, x::AbstractMatrix)
+@inline function JACC.shared(::oneAPITag, x::AbstractMatrix)
     len = length(x)
     shmem = _make_shared_similar(x)
     num_threads = get_local_size(1) * get_local_size(2)

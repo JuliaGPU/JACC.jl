@@ -39,17 +39,8 @@ end
 
 push!(JACCBench.axpy_comps, axpy_cuda)
 
-function dot_cuda_kernel(SIZE::Integer, ret, x, y)
-    shared_mem = CuDynamicSharedArray(Float64, 512)
-    i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
-    ti = threadIdx().x
-    tmp::Float64 = 0.0
-    shared_mem[threadIdx().x] = 0.0
-
-    if i <= SIZE
-        tmp = @inbounds x[i] * y[i]
-        shared_mem[threadIdx().x] = tmp
-    end
+# Sums shared_mem[1:512] into shared_mem[1].
+function block_sum_cuda!(shared_mem, ti)
     sync_threads()
     if (ti <= 256)
         shared_mem[ti] += shared_mem[ti + 256]
@@ -85,6 +76,39 @@ function dot_cuda_kernel(SIZE::Integer, ret, x, y)
     sync_threads()
     if (ti == 1)
         shared_mem[ti] += shared_mem[ti + 1]
+    end
+    return nothing
+end
+
+function dot_cuda_kernel(SIZE::Integer, ret, x, y)
+    shared_mem = CuDynamicSharedArray(Float64, 512)
+    i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
+    ti = threadIdx().x
+    tmp::Float64 = 0.0
+    while i <= SIZE
+        tmp += @inbounds x[i] * y[i]
+        i += gridDim().x * blockDim().x
+    end
+    shared_mem[ti] = tmp
+    block_sum_cuda!(shared_mem, ti)
+    if (ti == 1)
+        ret[blockIdx().x] = shared_mem[ti]
+    end
+    return nothing
+end
+
+function sum_cuda_kernel(SIZE::Integer, ret, x)
+    shared_mem = CuDynamicSharedArray(Float64, 512)
+    i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
+    ti = threadIdx().x
+    tmp::Float64 = 0.0
+    while i <= SIZE
+        tmp += @inbounds x[i]
+        i += gridDim().x * blockDim().x
+    end
+    shared_mem[ti] = tmp
+    block_sum_cuda!(shared_mem, ti)
+    if (ti == 1)
         ret[blockIdx().x] = shared_mem[ti]
     end
     return nothing
@@ -140,18 +164,24 @@ function cuda_reduce_kernel(SIZE::Integer, red, ret)
     return nothing
 end
 
-function dot_cuda(SIZE::Integer, x, y)
-    maxPossibleThreads = 512
-    threads = maxPossibleThreads
-    blocks = ceil(Int, SIZE / threads)
-    ret = CUDA.zeros(Float64, blocks)
-    rret = CUDA.zeros(Float64, 1)
-    CUDA.@sync @cuda threads=threads blocks=blocks shmem=512*sizeof(Float64) dot_cuda_kernel(
-        SIZE, ret, x, y)
-    CUDA.@sync @cuda threads=threads blocks=1 shmem=512*sizeof(Float64) cuda_reduce_kernel(
-        blocks, ret, rret)
+function reduce_cuda(kernel_f, SIZE::Integer, x...)
+    threads = 512
+    shmem = threads * sizeof(Float64)
+    kernel = @cuda launch=false kernel_f(SIZE, CUDA.CuArray{Float64}(undef, 0), x...)
+    # Fill every SM once; each thread strides over the rest of the elements.
+    blocks = max(1, min(cld(SIZE, threads),
+        CUDA.active_blocks(kernel.fun, threads; shmem = shmem) *
+        attribute(device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)))
+    # No fill: every block writes its slot, and the grid reduce writes rret.
+    ret = CUDA.CuArray{Float64}(undef, blocks)
+    rret = CUDA.CuArray{Float64}(undef, 1)
+    kernel(SIZE, ret, x...; threads = threads, blocks = blocks, shmem = shmem)
+    CUDA.@sync @cuda threads=threads blocks=1 shmem=shmem cuda_reduce_kernel(blocks, ret, rret)
     return Base.Array(rret)[]
 end
+
+dot_cuda(SIZE::Integer, x, y) = reduce_cuda(dot_cuda_kernel, SIZE, x, y)
+sum_cuda(SIZE::Integer, x) = reduce_cuda(sum_cuda_kernel, SIZE, x)
 
 function dot_cuda_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
     shared_mem = CuDynamicSharedArray(Float64, 16*16)
@@ -306,6 +336,7 @@ function dot_cuda((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_cuda)
+push!(JACCBench.sum_comps, sum_cuda)
 
 launch_native_kernel(x...) = nothing
 

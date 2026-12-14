@@ -38,17 +38,8 @@ end
 
 push!(JACCBench.axpy_comps, axpy_amdgpu)
 
-function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
-    shared_mem = @ROCDynamicLocalArray(Float64, 512)
-    i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
-    ti = workitemIdx().x
-    tmp::Float64 = 0.0
-    shared_mem[ti] = 0.0
-
-    if i <= SIZE
-        tmp = @inbounds x[i] * y[i]
-        shared_mem[ti] = tmp
-    end
+# Sums shared_mem[1:512] into shared_mem[1].
+function block_sum_amdgpu!(shared_mem, ti)
     AMDGPU.sync_workgroup()
     if (ti <= 256)
         shared_mem[ti] += shared_mem[ti + 256]
@@ -84,14 +75,46 @@ function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
     AMDGPU.sync_workgroup()
     if (ti == 1)
         shared_mem[ti] += shared_mem[ti + 1]
+    end
+    return nothing
+end
+
+function dot_amdgpu_kernel(SIZE::Integer, ret, x, y)
+    shared_mem = @ROCDynamicLocalArray(Float64, 512, false)
+    i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
+    ti = workitemIdx().x
+    tmp::Float64 = 0.0
+    while i <= SIZE
+        tmp += @inbounds x[i] * y[i]
+        i += gridGroupDim().x * workgroupDim().x
+    end
+    shared_mem[ti] = tmp
+    block_sum_amdgpu!(shared_mem, ti)
+    if (ti == 1)
         ret[workgroupIdx().x] = shared_mem[ti]
     end
-    AMDGPU.sync_workgroup()
+    return nothing
+end
+
+function sum_amdgpu_kernel(SIZE::Integer, ret, x)
+    shared_mem = @ROCDynamicLocalArray(Float64, 512, false)
+    i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
+    ti = workitemIdx().x
+    tmp::Float64 = 0.0
+    while i <= SIZE
+        tmp += @inbounds x[i]
+        i += gridGroupDim().x * workgroupDim().x
+    end
+    shared_mem[ti] = tmp
+    block_sum_amdgpu!(shared_mem, ti)
+    if (ti == 1)
+        ret[workgroupIdx().x] = shared_mem[ti]
+    end
     return nothing
 end
 
 function amdgpu_reduce_kernel(SIZE::Integer, red, ret)
-    shared_mem = @ROCDynamicLocalArray(Float64, 512)
+    shared_mem = @ROCDynamicLocalArray(Float64, 512, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     ii = i
     tmp::Float64 = 0.0
@@ -140,22 +163,30 @@ function amdgpu_reduce_kernel(SIZE::Integer, red, ret)
     return nothing
 end
 
-function dot_amdgpu(SIZE::Integer, x, y)
-    maxPossibleThreads = 512
-    threads = maxPossibleThreads
-    blocks = ceil(Int, SIZE / threads)
-    ret = AMDGPU.zeros(Float64, blocks)
-    rret = AMDGPU.zeros(Float64, 1)
-    @roc groupsize=threads gridsize=blocks shmem=512*
-    sizeof(Float64) dot_amdgpu_kernel(
-        SIZE, ret, x, y)
-    AMDGPU.@sync @roc groupsize=threads gridsize=1 shmem=512*sizeof(Float64) amdgpu_reduce_kernel(
-        blocks, ret, rret)
+function reduce_amdgpu(kernel_f, SIZE::Integer, x...)
+    threads = 512
+    shmem = threads * sizeof(Float64)
+    kernel = @roc launch=false kernel_f(SIZE, AMDGPU.ROCArray{Float64}(undef, 0), x...)
+    # Fill every CU once; each thread strides over the rest of the elements.
+    n = Ref{Cint}()
+    AMDGPU.HIP.hipModuleOccupancyMaxActiveBlocksPerMultiprocessor(
+        n, kernel.fun, threads, shmem)
+    ncu = AMDGPU.HIP.attribute(AMDGPU.device(),
+        AMDGPU.HIP.hipDeviceAttributeMultiprocessorCount)
+    blocks = max(1, min(cld(SIZE, threads), Int(n[]) * ncu))
+    # No fill: every block writes its slot, and the grid reduce writes rret.
+    ret = AMDGPU.ROCArray{Float64}(undef, blocks)
+    rret = AMDGPU.ROCArray{Float64}(undef, 1)
+    kernel(SIZE, ret, x...; groupsize = threads, gridsize = blocks, shmem = shmem)
+    AMDGPU.@sync @roc groupsize=threads gridsize=1 shmem=shmem amdgpu_reduce_kernel(blocks, ret, rret)
     return Base.Array(rret)[]
 end
 
+dot_amdgpu(SIZE::Integer, x, y) = reduce_amdgpu(dot_amdgpu_kernel, SIZE, x, y)
+sum_amdgpu(SIZE::Integer, x) = reduce_amdgpu(sum_amdgpu_kernel, SIZE, x)
+
 function dot_amdgpu_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
-    shared_mem = @ROCDynamicLocalArray(Float64, 16*16)
+    shared_mem = @ROCDynamicLocalArray(Float64, 16*16, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     ti = workitemIdx().x
@@ -199,7 +230,7 @@ function dot_amdgpu_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
 end
 
 function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
-    shared_mem = @ROCDynamicLocalArray(Float64, 16*16)
+    shared_mem = @ROCDynamicLocalArray(Float64, 16*16, false)
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     ii = i
@@ -305,6 +336,7 @@ function dot_amdgpu((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_amdgpu)
+push!(JACCBench.sum_comps, sum_amdgpu)
 
 launch_native_kernel(x...) = nothing
 

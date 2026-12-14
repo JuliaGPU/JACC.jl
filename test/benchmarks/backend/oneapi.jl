@@ -38,47 +38,68 @@ end
 
 push!(JACCBench.axpy_comps, axpy_oneapi)
 
+# Sums shared_mem[1:256] into shared_mem[1].
+function block_sum_oneapi!(shared_mem, ti)
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 128)
+        @inbounds shared_mem[ti] += shared_mem[ti + 128]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 64)
+        @inbounds shared_mem[ti] += shared_mem[ti + 64]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 32)
+        @inbounds shared_mem[ti] += shared_mem[ti + 32]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 16)
+        @inbounds shared_mem[ti] += shared_mem[ti + 16]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 8)
+        @inbounds shared_mem[ti] += shared_mem[ti + 8]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 4)
+        @inbounds shared_mem[ti] += shared_mem[ti + 4]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti <= 2)
+        @inbounds shared_mem[ti] += shared_mem[ti + 2]
+    end
+    barrier(oneAPI.LOCAL_MEM_FENCE)
+    if (ti == 1)
+        @inbounds shared_mem[ti] += shared_mem[ti + 1]
+    end
+    return nothing
+end
+
 function dot_oneapi_kernel(SIZE::Integer, ret, x, y)
     shared_mem = oneLocalArray(Float32, 256)
     i = get_global_id()
     ti = get_local_id()
-    tmp::Float32 = 0.0
     shared_mem[ti] = 0.0
     if i <= SIZE
-        @inbounds tmp = x[i] * y[i]
-        @inbounds shared_mem[ti] = tmp
+        @inbounds shared_mem[ti] = x[i] * y[i]
     end
-    barrier()
-    if (ti <= 128)
-        @inbounds shared_mem[ti] += shared_mem[ti + 128]
-    end
-    barrier()
-    if (ti <= 64)
-        @inbounds shared_mem[ti] += shared_mem[ti + 64]
-    end
-    barrier()
-    if (ti <= 32)
-        @inbounds shared_mem[ti] += shared_mem[ti + 32]
-    end
-    barrier()
-    if (ti <= 16)
-        @inbounds shared_mem[ti] += shared_mem[ti + 16]
-    end
-    barrier()
-    if (ti <= 8)
-        @inbounds shared_mem[ti] += shared_mem[ti + 8]
-    end
-    barrier()
-    if (ti <= 4)
-        @inbounds shared_mem[ti] += shared_mem[ti + 4]
-    end
-    barrier()
-    if (ti <= 2)
-        @inbounds shared_mem[ti] += shared_mem[ti + 2]
-    end
-    barrier()
+    block_sum_oneapi!(shared_mem, ti)
     if (ti == 1)
-        @inbounds shared_mem[ti] += shared_mem[ti + 1]
+        ret[get_group_id()] = shared_mem[ti]
+    end
+    return nothing
+end
+
+function sum_oneapi_kernel(SIZE::Integer, ret, x)
+    shared_mem = oneLocalArray(Float32, 256)
+    i = get_global_id()
+    ti = get_local_id()
+    shared_mem[ti] = 0.0
+    if i <= SIZE
+        @inbounds shared_mem[ti] = x[i]
+    end
+    block_sum_oneapi!(shared_mem, ti)
+    if (ti == 1)
         ret[get_group_id()] = shared_mem[ti]
     end
     return nothing
@@ -95,35 +116,35 @@ function oneapi_reduce_kernel(SIZE::Integer, red, ret)
             ii += 256
         end
         shared_mem[i] = tmp
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 128)
             shared_mem[i] += shared_mem[i + 128]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 64)
             shared_mem[i] += shared_mem[i + 64]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 32)
             shared_mem[i] += shared_mem[i + 32]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 16)
             shared_mem[i] += shared_mem[i + 16]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 8)
             shared_mem[i] += shared_mem[i + 8]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 4)
             shared_mem[i] += shared_mem[i + 4]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i <= 2)
             shared_mem[i] += shared_mem[i + 2]
         end
-        barrier()
+        barrier(oneAPI.LOCAL_MEM_FENCE)
         if (i == 1)
             shared_mem[i] += shared_mem[i + 1]
             ret[1] = shared_mem[1]
@@ -132,18 +153,20 @@ function oneapi_reduce_kernel(SIZE::Integer, red, ret)
     return nothing
 end
 
-function dot_oneapi(SIZE::Integer, x, y)
-    numItems = 256
-    items = numItems
+function reduce_oneapi(kernel_f, SIZE::Integer, x...)
+    items = 256
     groups = cld(SIZE, items)
     ret = oneAPI.zeros(Float32, groups)
     rret = oneAPI.zeros(Float32, 1)
-    @oneapi items=items groups=groups dot_oneapi_kernel(SIZE, ret, x, y)
+    @oneapi items=items groups=groups kernel_f(SIZE, ret, x...)
     oneAPI.synchronize()
     @oneapi items=items groups=1 oneapi_reduce_kernel(groups, ret, rret)
     oneAPI.synchronize()
     return Base.Array(rret)[]
 end
+
+dot_oneapi(SIZE::Integer, x, y) = reduce_oneapi(dot_oneapi_kernel, SIZE, x, y)
+sum_oneapi(SIZE::Integer, x) = reduce_oneapi(sum_oneapi_kernel, SIZE, x)
 
 function dot_oneapi_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
     shared_mem = oneLocalArray(Float32, 16 * 16)
@@ -161,32 +184,32 @@ function dot_oneapi_kernel((M, N)::NTuple{2, Integer}, ret, x, y)
         tmp = @inbounds x[i, j] * y[i, j]
         shared_mem[(ti - 1) * 16 + tj] = tmp
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (ti <= 8 && tj <= 8 && ti + 8 <= M && tj + 8 <= N)
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 7) * 16) + (tj + 8)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti - 1) * 16) + (tj + 8)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 7) * 16) + tj]
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (ti <= 4 && tj <= 4 && ti + 4 <= M && tj + 4 <= N)
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 3) * 16) + (tj + 4)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti - 1) * 16) + (tj + 4)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 3) * 16) + tj]
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (ti <= 2 && tj <= 2 && ti + 2 <= M && tj + 2 <= N)
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 1) * 16) + (tj + 2)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti - 1) * 16) + (tj + 2)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti + 1) * 16) + tj]
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (ti == 1 && tj == 1 && ti + 1 <= M && tj + 1 <= N)
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[ti * 16 + (tj + 1)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[((ti - 1) * 16) + (tj + 1)]
         shared_mem[((ti - 1) * 16) + tj] += shared_mem[ti * 16 + tj]
         ret[bi, bj] = shared_mem[((ti - 1) * 16) + tj]
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     return nothing
 end
 
@@ -225,7 +248,7 @@ function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
         end
     end
     shared_mem[(i - 1) * 16 + j] = tmp
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (i <= 8 && j <= 8)
         if (i + 8 <= M && j + 8 <= N)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 7) * 16) + (j + 8)]
@@ -237,7 +260,7 @@ function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 7) * 16) + j]
         end
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (i <= 4 && j <= 4)
         if (i + 4 <= M && j + 4 <= N)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 3) * 16) + (j + 4)]
@@ -249,7 +272,7 @@ function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 3) * 16) + j]
         end
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (i <= 2 && j <= 2)
         if (i + 2 <= M && j + 2 <= N)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 1) * 16) + (j + 2)]
@@ -261,7 +284,7 @@ function reduce_kernel((M, N)::NTuple{2, Integer}, red, ret)
             shared_mem[((i - 1) * 16) + j] += shared_mem[((i + 1) * 16) + j]
         end
     end
-    barrier()
+    barrier(oneAPI.LOCAL_MEM_FENCE)
     if (i == 1 && j == 1)
         if (i + 1 <= M && j + 1 <= N)
             shared_mem[((i - 1) * 16) + j] += shared_mem[i * 16 + (j + 1)]
@@ -295,6 +318,7 @@ function dot_oneapi((M, N)::NTuple{2, Integer}, x, y)
 end
 
 push!(JACCBench.dot_comps, dot_oneapi)
+push!(JACCBench.sum_comps, sum_oneapi)
 
 launch_native_kernel(x...) = nothing
 

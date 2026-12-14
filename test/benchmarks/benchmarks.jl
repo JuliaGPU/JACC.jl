@@ -53,7 +53,7 @@ function axpy_benchmark(name::AbstractString, SIZE)
     x = round.(rand(Float32, SIZE) * 100)
     y = round.(rand(Float32, SIZE) * 100)
     alpha = 2.5
-    dx = JACC.array(x)
+    dx = JACC.array(copy(x)) # the threads backend would alias x itself
     dy = JACC.array(y)
     for bf in JACCBench.axpy_comps
         copyto!(dx, x)
@@ -97,6 +97,24 @@ end
 @testset "DOT_2D" begin
     SIZE = JACCBench.getconf().size_2d
     dot_benchmark("DOT 2D", SIZE)
+end
+
+sum_elem(i, x) = @inbounds x[i]
+
+function sum_jacc(SIZE::Integer, x)
+    JACC.parallel_reduce(SIZE, sum_elem, x)
+end
+
+push!(JACCBench.sum_comps, sum_jacc)
+
+@testset "SUM_1D" begin
+    SIZE = JACCBench.getconf().size_1d
+    print_header("SUM 1D", SIZE)
+    x = JACC.ones(SIZE)
+    for bf in JACCBench.sum_comps
+        @test bf(SIZE, x) ≈ SIZE
+    end
+    run_benchmark_set(JACCBench.sum_comps, SIZE, x)
 end
 
 launch_body(i, x...) = nothing
