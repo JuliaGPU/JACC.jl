@@ -124,7 +124,7 @@ abstract type BlockIndexer2D end
 struct BlockIndexerBasic <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerBasic)()
+@inline function (blkIter::BlockIndexerBasic)()
     i = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     j = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     return (i, j)
@@ -134,7 +134,7 @@ end
 struct BlockIndexerSwapped <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerSwapped)()
+@inline function (blkIter::BlockIndexerSwapped)()
     j = (workgroupIdx().x - 1) * workgroupDim().x + workitemIdx().x
     i = (workgroupIdx().y - 1) * workgroupDim().y + workitemIdx().y
     return (i, j)
@@ -660,7 +660,7 @@ function _reduce_kernel_amdgpu_MN((M, N), op, red, init, ret)
     return nothing
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractVector)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractVector)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), len)
     # 1D kernel or 2D kernel at y == 1 (to avoid concurrent writes)
@@ -673,7 +673,7 @@ function JACC.shared(::AMDGPUTag, x::AbstractVector)
     return shmem
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), size(x))
     num_threads = workgroupDim().x * workgroupDim().y
@@ -696,7 +696,7 @@ function JACC.shared(::AMDGPUTag, x::AbstractMatrix)
     return shmem
 end
 
-function JACC.shared(::AMDGPUTag, x::AbstractArray)
+@inline function JACC.shared(::AMDGPUTag, x::AbstractArray)
     len = length(x)
     shmem = @ROCDynamicLocalArray(eltype(x), size(x))
     num_threads = workgroupDim().x * workgroupDim().y
