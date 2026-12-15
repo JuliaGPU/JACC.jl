@@ -338,6 +338,36 @@ end
     end
 end
 
+@testset "reduce-empty" begin
+    a = JACC.ones(FloatType, 4)
+    @test JACC.parallel_reduce(0, (i, a) -> a[i], a) == 0
+    @test JACC.parallel_reduce(
+        0, (i, a) -> a[i], a; op = max, init = FloatType(-1)) == -1
+    @test JACC.parallel_reduce(JACC.zeros(FloatType, 0)) == 0
+    @test JACC.parallel_reduce(max, JACC.zeros(FloatType, 0)) ==
+          typemin(FloatType)
+    res = JACC.parallel_reduce(JACC.launch_spec(), 0, (i, a) -> a[i], a)
+    @test JACC.to_host(res)[] == 0
+
+    b = JACC.ones(FloatType, 4, 4)
+    for dims in ((0, 4), (4, 0))
+        @test JACC.parallel_reduce(dims, (i, j, b) -> b[i, j], b) == 0
+        res = JACC.parallel_reduce(
+            JACC.launch_spec(), dims, (i, j, b) -> b[i, j], b)
+        @test JACC.to_host(res)[] == 0
+    end
+
+    c = JACC.ones(FloatType, 4, 4, 4)
+    @test JACC.parallel_reduce((4, 0, 4), (i, j, k, c) -> c[i, j, k], c) == 0
+
+    reducer = JACC.reducer(; type = FloatType, range = 4)
+    reducer((i, a) -> a[i], a)
+    @test JACC.get_result(reducer) == 4
+    reducer.range = 0
+    reducer((i, a) -> a[i], a)
+    @test JACC.get_result(reducer) == 0
+end
+
 @testset "LaunchSpec" begin
     # 1D
     N = 100

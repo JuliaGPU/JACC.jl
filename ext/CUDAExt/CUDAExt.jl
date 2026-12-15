@@ -124,7 +124,7 @@ abstract type BlockIndexer2D end
 struct BlockIndexerBasic <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerBasic)()
+@inline function (blkIter::BlockIndexerBasic)()
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     j = (blockIdx().y - 1) * blockDim().y + threadIdx().y
     return (i, j)
@@ -134,7 +134,7 @@ end
 struct BlockIndexerSwapped <: BlockIndexer2D end
 
 # COV_EXCL_START
-function (blkIter::BlockIndexerSwapped)()
+@inline function (blkIter::BlockIndexerSwapped)()
     j = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     i = (blockIdx().y - 1) * blockDim().y + threadIdx().y
     return (i, j)
@@ -341,7 +341,7 @@ end
 
 function JACC.reduce_workspace(::CUDATag, init::T) where {T}
     CUDAReduceWorkspace{T, JACC.Managed}(
-        CUDA.CuArray{T}(undef, 0), CUDA.CuArray([init]))
+        CUDA.CuArray{T}(undef, 0), CUDA.CuArray{T}(undef, 1))
 end
 
 function JACC.reduce_workspace(::CUDATag, tmp::CUDA.CuArray{T},
@@ -387,8 +387,13 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
         _make_kname(name, "grid_reduce"))
 
     threads = min(maxThreads_1, maxThreads_2, 512)
-    blocks = cld(N, threads)
     shmem_size = threads * sizeof(init)
+    # Launch enough blocks to fill all SMs once. If N is small, launch no more
+    # threads than the number of elements. Launch at least one block, so that
+    # N = 0 still writes init to the result.
+    blocks = max(1, min(cld(N, threads),
+        CUDA.active_blocks(kernel1.fun, threads; shmem = shmem_size) *
+        attribute(device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)))
 
     _init!(wk, blocks, init)
 
@@ -410,35 +415,11 @@ end
 function JACC.parallel_reduce(
         f::F, ::CUDATag, N::Integer, x::Vararg{Any, NV}; op::OP, init,
         name = nothing) where {F, NV, OP}
-    ret_inst = CUDA.CuArray{typeof(init)}(undef, 0)
-
-    kargs1 = _kernel_args(N, op, ret_inst, init, f, x...)
-    (kernel1,
-        maxThreads_1) = _kernel_maxthreads(_parallel_reduce_cuda, kargs1,
-        _make_kname(name, "block_reduce"))
-
-    rret = CUDA.CuArray([init])
-    kargs2 = _kernel_args(1, op, ret_inst, init, rret)
-    kernel2,
-    maxThreads_2 = _kernel_maxthreads(_reduce_kernel_cuda, kargs2,
-        _make_kname(name, "grid_reduce"))
-
-    threads = min(maxThreads_1, maxThreads_2, 512)
-    blocks = cld(N, threads)
-
-    shmem_size = threads * sizeof(init)
-
-    # no fill! — `init` is seeded inside the kernels; every block writes its slot
-    ret = CUDA.CuArray{typeof(init)}(undef, blocks)
-    kargs = _kernel_args(N, op, ret, init, f, x...)
-    kernel1(kargs...; threads = threads, blocks = blocks, shmem = shmem_size)
-
-    kargs = _kernel_args(blocks, op, ret, init, rret)
-    kernel2(kargs...; threads = threads, blocks = 1, shmem = shmem_size)
-
-    CUDA.synchronize()
-
-    return Base.Array(rret)[]
+    reducer = JACC.ParallelReduce{CUDABackend, typeof(init), typeof(op),
+        typeof(N), CUDAReduceWorkspace{typeof(init), JACC.Managed}}(;
+        range = N, op = op, init = init)
+    JACC._parallel_reduce!(reducer, N, f, x...; name = name)
+    return JACC.get_result(reducer)
 end
 
 function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
@@ -546,12 +527,14 @@ function _parallel_reduce_cuda(N, op, ret, init, f, x...)
     shared_mem = CuDynamicSharedArray(eltype(ret), shmem_length)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ti = threadIdx().x
-    @inbounds shared_mem[ti] = init
 
-    if i <= N
-        tmp = @inline f(i, x...)
-        @inbounds shared_mem[ti] = tmp
+    # Each thread accumulates elements in a register before the tree reduction.
+    tmp::eltype(ret) = init
+    while i <= N
+        tmp = op(tmp, @inline f(i, x...))
+        i += gridDim().x * blockDim().x
     end
+    @inbounds shared_mem[ti] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
@@ -671,7 +654,7 @@ function _reduce_kernel_cuda_MN((M, N), op, red, init, ret)
     return nothing
 end
 
-function JACC.shared(::CUDATag, x::AbstractVector)
+@inline function JACC.shared(::CUDATag, x::AbstractVector)
     len = length(x)
     shmem = CuDynamicSharedArray(eltype(x), len)
     # 1D kernel or 2D kernel at y == 1 (to avoid concurrent writes)
@@ -684,7 +667,7 @@ function JACC.shared(::CUDATag, x::AbstractVector)
     return shmem
 end
 
-function JACC.shared(::CUDATag, x::AbstractMatrix)
+@inline function JACC.shared(::CUDATag, x::AbstractMatrix)
     len = length(x)
     shmem = CuDynamicSharedArray(eltype(x), size(x))
     num_threads = blockDim().x * blockDim().y
