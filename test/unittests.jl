@@ -517,6 +517,18 @@ if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
         end
         @test result == cld(N * (N - 1), 2)
         @test JACC.to_host(in_scan) == accumulate(+, i - 1 for i in 1:N)
+
+        # array form
+        N = 1000
+        a = JACC.to_device(Int32.(1:N))
+        @test JACC.Experimental.parallel_scan(a) == sum(1:N)
+        @test JACC.to_host(a) == accumulate(+, 1:N)
+        a = JACC.to_device(Int32.(1:N))
+        @test JACC.Experimental.parallel_scan(a; inclusive = false) == sum(1:N)
+        @test JACC.to_host(a) == accumulate(+, 0:(N - 1))
+        a = JACC.to_device(Int32[3, 1, 4, 1, 5, 9, 2, 6])
+        @test JACC.Experimental.parallel_scan(max, a; init = Int32(0)) == 9
+        @test JACC.to_host(a) == [3, 3, 4, 4, 5, 9, 9, 9]
     end
 end
 
