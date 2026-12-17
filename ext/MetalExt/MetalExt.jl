@@ -58,16 +58,17 @@ function JACC.parallel_for(
         f::F, ::MetalTag, (M, N)::NTuple{2, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
     (M > 0 && N > 0) || return nothing
+    kargs = (M, N, f, x...)
+    kernel, max_threads = _kernel_maxthreads(
+        _parallel_for_metal_MN, kargs, name)
     maxItems = 32
     Mthreads = min(M, maxItems)
-    Nthreads = min(N, maxItems)
+    Nthreads = min(N, maxItems, fld(max_threads, Mthreads))
     threads = (Mthreads, Nthreads)
     Mblocks = cld(M, threads[1])
     Nblocks = cld(N, threads[2])
     blocks = (Mblocks, Nblocks)
 
-    kargs = (M, N, f, x...)
-    kernel = _make_kernel(_parallel_for_metal_MN, kargs, name)
     kernel(kargs...; threads = threads, groups = blocks)
     Metal.synchronize()
 end
@@ -76,9 +77,12 @@ function JACC.parallel_for(
         f::F, ::MetalTag, (L, M, N)::NTuple{3, Integer},
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
     (L > 0 && M > 0 && N > 0) || return nothing
+    kargs = (L, M, N, f, x...)
+    kernel, max_threads = _kernel_maxthreads(
+        _parallel_for_metal_LMN, kargs, name)
     maxItems = 32
     Lthreads = min(L, maxItems)
-    Mthreads = min(M, maxItems)
+    Mthreads = min(M, maxItems, fld(max_threads, Lthreads))
     Nthreads = 1
     threads = (Lthreads, Mthreads, Nthreads)
     Lblocks = cld(L, threads[1])
@@ -86,8 +90,6 @@ function JACC.parallel_for(
     Nblocks = cld(N, threads[3])
     blocks = (Lblocks, Mblocks, Nblocks)
 
-    kargs = (L, M, N, f, x...)
-    kernel = _make_kernel(_parallel_for_metal_LMN, kargs, name)
     kernel(kargs...; threads = threads, groups = blocks)
     Metal.synchronize()
 end
@@ -118,10 +120,13 @@ function JACC.parallel_for(
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     (M > 0 && N > 0) || return nothing
+    kargs = (M, N, f, x...)
+    kernel, max_threads = _kernel_maxthreads(
+        _parallel_for_metal_MN, kargs, name)
     if spec.threads == 0
         maxItems = 32
         Mthreads = min(M, maxItems)
-        Nthreads = min(N, maxItems)
+        Nthreads = min(N, maxItems, fld(max_threads, Mthreads))
         spec.threads = (Mthreads, Nthreads)
     end
     if spec.blocks == 0
@@ -130,8 +135,6 @@ function JACC.parallel_for(
         spec.blocks = (Mblocks, Nblocks)
     end
 
-    kargs = (M, N, f, x...)
-    kernel = _make_kernel(_parallel_for_metal_MN, kargs, name)
     kernel(kargs...; threads = spec.threads, groups = spec.blocks, queue = spec.stream)
 
     if spec.sync
@@ -144,10 +147,13 @@ function JACC.parallel_for(
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     (L > 0 && M > 0 && N > 0) || return nothing
+    kargs = (L, M, N, f, x...)
+    kernel, max_threads = _kernel_maxthreads(
+        _parallel_for_metal_LMN, kargs, name)
     if spec.threads == 0
         maxItems = 32
         Lthreads = min(L, maxItems)
-        Mthreads = min(M, maxItems)
+        Mthreads = min(M, maxItems, fld(max_threads, Lthreads))
         Nthreads = 1
         spec.threads = (Lthreads, Mthreads, Nthreads)
     end
@@ -158,8 +164,6 @@ function JACC.parallel_for(
         spec.blocks = (Lblocks, Mblocks, Nblocks)
     end
 
-    kargs = (L, M, N, f, x...)
-    kernel = _make_kernel(_parallel_for_metal_LMN, kargs, name)
     kernel(kargs...; threads = spec.threads, groups = spec.blocks, queue = spec.stream)
 
     if spec.sync

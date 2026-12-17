@@ -87,6 +87,34 @@ end
     @test all(isapprox.(JACC.get_result(reducer).v, expected.v; rtol = 1e-4))
 end
 
+@testset "parallel_for_below_1024_threads" begin
+    xh = Float32.(1:107) ./ 107
+    x = JACC.array(xh)
+    blank = Vec16(ntuple(_ -> 0.0f0, 16))
+    matches(y, expected) =
+        all(eachindex(expected)) do c
+            isapprox(collect(y[c].v), collect(expected[c].v); rtol = 1e-4)
+        end
+
+    fill_2d(i, j, y, x) = @inbounds y[i, j] = WideItem()(i + j, x)
+    expected = [WideItem()(i + j, xh) for i in 1:64, j in 1:40]
+    y = JACC.array(fill(blank, 64, 40))
+    JACC.parallel_for((64, 40), fill_2d, y, x)
+    @test matches(JACC.to_host(y), expected)
+    y = JACC.array(fill(blank, 64, 40))
+    JACC.parallel_for(JACC.launch_spec(), (64, 40), fill_2d, y, x)
+    @test matches(JACC.to_host(y), expected)
+
+    fill_3d(i, j, k, y, x) = @inbounds y[i, j, k] = WideItem()(i + j + k, x)
+    expected = [WideItem()(i + j + k, xh) for i in 1:64, j in 1:40, k in 1:3]
+    y = JACC.array(fill(blank, 64, 40, 3))
+    JACC.parallel_for((64, 40, 3), fill_3d, y, x)
+    @test matches(JACC.to_host(y), expected)
+    y = JACC.array(fill(blank, 64, 40, 3))
+    JACC.parallel_for(JACC.launch_spec(), (64, 40, 3), fill_3d, y, x)
+    @test matches(JACC.to_host(y), expected)
+end
+
 include("preferences.jl")
 
 @testset "preferences" begin
