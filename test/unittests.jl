@@ -468,13 +468,13 @@ end
     @test JACC.to_host(res)[] == 1
 end
 
-if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
+if JACC.backend in ["threads", "oneapi", "cuda", "amdgpu", "metal"]
     @testset "scan" begin
         # basic accumulate
         N = 20
         row_counts = rand(1:10, N)
-        row_starts = JACC.to_device(row_counts)
-        row_ends = JACC.to_device(row_counts)
+        row_starts = JACC.to_device(copy(row_counts))
+        row_ends = JACC.to_device(copy(row_counts))
         JACC.Experimental.parallel_scan(N, JACC.to_device(row_counts), row_starts,
                 row_ends) do i, partial, final, counts, starts, ends
             if final
@@ -489,7 +489,7 @@ if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
 
         # reverse accumulate
         if JACC.backend != "metal" # can't do StepRange
-            row_ends = JACC.to_device(row_counts)
+            row_ends = JACC.to_device(copy(row_counts))
             JACC.Experimental.parallel_scan(N:-1:1, row_ends) do i, partial, final, ends
                 partial[] += ends[i]
                 if final
