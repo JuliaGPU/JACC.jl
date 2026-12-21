@@ -468,13 +468,13 @@ end
     @test JACC.to_host(res)[] == 1
 end
 
-if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
+if JACC.backend in ["threads", "oneapi", "cuda", "amdgpu", "metal"]
     @testset "scan" begin
         # basic accumulate
         N = 20
         row_counts = rand(1:10, N)
-        row_starts = JACC.to_device(row_counts)
-        row_ends = JACC.to_device(row_counts)
+        row_starts = JACC.to_device(copy(row_counts))
+        row_ends = JACC.to_device(copy(row_counts))
         JACC.Experimental.parallel_scan(N, JACC.to_device(row_counts), row_starts,
                 row_ends) do i, partial, final, counts, starts, ends
             if final
@@ -489,7 +489,7 @@ if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
 
         # reverse accumulate
         if JACC.backend != "metal" # can't do StepRange
-            row_ends = JACC.to_device(row_counts)
+            row_ends = JACC.to_device(copy(row_counts))
             JACC.Experimental.parallel_scan(N:-1:1, row_ends) do i, partial, final, ends
                 partial[] += ends[i]
                 if final
@@ -529,6 +529,21 @@ if JACC.backend in ["oneapi", "cuda", "amdgpu", "metal"]
         a = JACC.to_device(Int32[3, 1, 4, 1, 5, 9, 2, 6])
         @test JACC.Experimental.parallel_scan(max, a; init = Int32(0)) == 9
         @test JACC.to_host(a) == [3, 3, 4, 4, 5, 9, 9, 9]
+
+        # init that isn't neutral counts once, whatever the number of threads
+        if JACC.backend == "threads"
+            N = 1000
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(a; init = Int32(5)) == N + 5
+            @test JACC.to_host(a) == 5 .+ (1:N)
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(
+                a; init = Int32(5), inclusive = false) == N + 5
+            @test JACC.to_host(a) == 5 .+ (0:(N - 1))
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(*, a; init = Int32(2)) == 2
+            @test JACC.to_host(a) == fill(2, N)
+        end
     end
 end
 
