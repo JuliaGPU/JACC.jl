@@ -100,6 +100,7 @@ function JACC.parallel_for(
         f::F, spec::LaunchSpec{CUDABackend}, N::Integer, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     N > 0 || return nothing
+    spec = copy(spec)
     kargs = _kernel_args(N, f, x...)
     kernel, shmem_size = _kernel_maxshmem(_parallel_for_cuda, kargs, name, spec)
     if spec.shmem_size < 0
@@ -241,6 +242,7 @@ function JACC.parallel_for(
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV}; name = nothing) where {
         F, NV}
     (M > 0 && N > 0) || return nothing
+    spec = copy(spec)
     dev = CUDA.device()
     maxBlocks = (
         x = attribute(dev, CUDA.DEVICE_ATTRIBUTE_MAX_GRID_DIM_X),
@@ -306,6 +308,7 @@ function JACC.parallel_for(
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     (L > 0 && M > 0 && N > 0) || return nothing
+    spec = copy(spec)
     kargs = _kernel_args((L, M, N), f, x...)
     kernel, shmem_size = _kernel_maxshmem(
         _parallel_for_cuda_LMN, kargs, name, spec)

@@ -49,7 +49,8 @@ create_stream() = create_stream(default_backend_type())
 
 How a `parallel_for` is launched. `threads`, `blocks` and `shmem_size` are
 chosen by the backend when left at their defaults; `sync = false` returns
-without waiting for the kernel.
+without waiting for the kernel. A launch doesn't change the spec, so the same
+spec works for ranges of different sizes.
 
 `maxthreads` caps the threads per block, passed to the compiler as
 `__launch_bounds__` (CUDA C, HIP); `0` keeps the backend default. On CUDA
@@ -65,6 +66,11 @@ backends without a bound ignore it.
     shmem_size::Int = -1
     sync::Bool = true
     maxthreads::Int = 0
+end
+
+function Base.copy(spec::LaunchSpec{Backend}) where {Backend}
+    return LaunchSpec{Backend}(spec.stream, spec.threads, spec.blocks,
+        spec.shmem_size, spec.sync, spec.maxthreads)
 end
 
 launch_spec(; kw...) = LaunchSpec{default_backend_type()}(; kw...)

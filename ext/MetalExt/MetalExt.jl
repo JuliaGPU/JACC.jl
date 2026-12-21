@@ -98,6 +98,7 @@ function JACC.parallel_for(
         f::F, spec::LaunchSpec{MetalBackend}, N::Integer,
         x::Vararg{Any, NV}; name = nothing) where {F, NV}
     N > 0 || return nothing
+    spec = copy(spec)
     kargs = (N, f, x...)
     kernel, max_threads = _kernel_maxthreads(_parallel_for_metal, kargs, name)
     if spec.threads == 0
@@ -120,6 +121,7 @@ function JACC.parallel_for(
         (M, N)::NTuple{2, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     (M > 0 && N > 0) || return nothing
+    spec = copy(spec)
     kargs = (M, N, f, x...)
     kernel, max_threads = _kernel_maxthreads(
         _parallel_for_metal_MN, kargs, name)
@@ -147,6 +149,7 @@ function JACC.parallel_for(
         (L, M, N)::NTuple{3, Integer}, x::Vararg{Any, NV};
         name = nothing) where {F, NV}
     (L > 0 && M > 0 && N > 0) || return nothing
+    spec = copy(spec)
     kargs = (L, M, N, f, x...)
     kernel, max_threads = _kernel_maxthreads(
         _parallel_for_metal_LMN, kargs, name)
