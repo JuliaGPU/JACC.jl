@@ -413,6 +413,33 @@ end
     C_expected = Float32(2.0) .* ones(Float32, N, N, N)
     @test JACC.to_host(C)≈C_expected rtol=1e-5
 
+    # One spec for a small range and then a larger one
+    spec = JACC.launch_spec()
+    for n in (10, 5000)
+        a = JACC.zeros(Float32, n)
+        JACC.parallel_for(spec, n, a) do i, a
+            @inbounds a[i] = i
+        end
+        @test JACC.to_host(a) == Float32.(1:n)
+    end
+    spec = JACC.launch_spec()
+    for n in (8, 100)
+        a = JACC.zeros(Float32, n, n)
+        JACC.parallel_for(spec, (n, n), a) do i, j, a
+            @inbounds a[i, j] = i + j
+        end
+        @test JACC.to_host(a) == Float32[i + j for i in 1:n, j in 1:n]
+    end
+    spec = JACC.launch_spec()
+    for n in (4, 40)
+        a = JACC.zeros(Float32, n, n, n)
+        JACC.parallel_for(spec, (n, n, n), a) do i, j, k, a
+            @inbounds a[i, j, k] = i + j + k
+        end
+        @test JACC.to_host(a) ==
+              Float32[i + j + k for i in 1:n, j in 1:n, k in 1:n]
+    end
+
     # A launch bound: the result is the same, whatever the backend does with it
     a = JACC.zeros(Float32, 1000)
     JACC.parallel_for(JACC.launch_spec(; maxthreads = 64), 1000, a) do i, a
