@@ -16,12 +16,19 @@ end
     return partial[]
 end
 
+# neutral chunk starts so init counts once; max and min don't need them
+@inline function _chunk_start(op::Union{typeof(+), typeof(*)}, init)
+    return JACC.default_init(typeof(init), op)
+end
+@inline _chunk_start(op, init) = init
+
 @inline function _chunk_scan(f, N, op, init, x...)
     chunks = collect(Base.Iterators.partition(1:N, cld(N, Threads.nthreads())))
     nchunks = length(chunks)
     partials = Vector{typeof(init)}(undef, nchunks)
+    start = _chunk_start(op, init)
     Polyester.@batch for n in 1:nchunks
-        partial = Ref(init)
+        partial = Ref(start)
         for i in chunks[n]
             @inline f(i, partial, false, x...)
         end

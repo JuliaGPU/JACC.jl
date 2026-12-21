@@ -529,6 +529,21 @@ if JACC.backend in ["threads", "oneapi", "cuda", "amdgpu", "metal"]
         a = JACC.to_device(Int32[3, 1, 4, 1, 5, 9, 2, 6])
         @test JACC.Experimental.parallel_scan(max, a; init = Int32(0)) == 9
         @test JACC.to_host(a) == [3, 3, 4, 4, 5, 9, 9, 9]
+
+        # init that isn't neutral counts once, whatever the number of threads
+        if JACC.backend == "threads"
+            N = 1000
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(a; init = Int32(5)) == N + 5
+            @test JACC.to_host(a) == 5 .+ (1:N)
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(
+                a; init = Int32(5), inclusive = false) == N + 5
+            @test JACC.to_host(a) == 5 .+ (0:(N - 1))
+            a = JACC.to_device(ones(Int32, N))
+            @test JACC.Experimental.parallel_scan(*, a; init = Int32(2)) == 2
+            @test JACC.to_host(a) == fill(2, N)
+        end
     end
 end
 
