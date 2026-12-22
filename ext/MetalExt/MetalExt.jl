@@ -209,7 +209,7 @@ _make_kname(::Nothing, ::AbstractString) = nothing
 function _reduce_kernels(N, op, tmp, init, ret, f, x...; name)
     threads = 512
     while true
-        kargs1 = (Val(threads), N, op, tmp, init, f, x...)
+        kargs1 = (Val(threads), N, op, tmp, f, x...)
         kernel1,
         threads1 = _kernel_maxthreads(_parallel_reduce_metal, kargs1,
             _make_kname(name, "block_reduce"))
@@ -240,7 +240,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
 
     _init!(wk, groups, init)
 
-    kernel1(Val(threads), N, op, wk.tmp, init, f, x...; threads = threads,
+    kernel1(Val(threads), N, op, wk.tmp, f, x...; threads = threads,
         groups = groups, queue = reducer.stream)
     kernel2(Val(threads), groups, op, wk.tmp, init, wk.ret; threads = threads,
         groups = 1, queue = reducer.stream)
@@ -264,7 +264,7 @@ function JACC.parallel_reduce(
 
     ret = Metal.MtlArray{typeof(init)}(undef, groups)
 
-    kernel1(Val(threads), N, op, ret, init, f, x...;
+    kernel1(Val(threads), N, op, ret, f, x...;
         threads = threads, groups = groups)
     kernel2(Val(threads), groups, op, ret, init,
         rret; threads = threads, groups = 1)
@@ -289,7 +289,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{MetalBackend},
 
     _init!(wk, groups, init)
 
-    kargs1 = ((M, N), op, wk.tmp, init, f, x...)
+    kargs1 = ((M, N), op, wk.tmp, f, x...)
     kernel1 = _make_kernel(_parallel_reduce_metal_MN, kargs1, _make_kname(name, "block_reduce"))
     kernel1(kargs1...; threads = threads, groups = groups, queue = reducer.stream)
 
@@ -317,7 +317,7 @@ function JACC.parallel_reduce(f::F, ::MetalTag, (M, N)::NTuple{2, Integer},
     ret = Metal.MtlArray{typeof(init)}(undef, groups)
     rret = Metal.MtlArray([init])
 
-    kargs1 = ((M, N), op, ret, init, f, x...)
+    kargs1 = ((M, N), op, ret, f, x...)
     kernel1 = _make_kernel(_parallel_reduce_metal_MN, kargs1, _make_kname(name, "block_reduce"))
     kernel1(kargs1...; threads = items, groups = groups)
 
@@ -339,12 +339,13 @@ end
 
 # COV_EXCL_START
 function _parallel_reduce_metal(
-        ::Val{shmem_length}, N, op, ret, init, f, x...) where {shmem_length}
+        ::Val{shmem_length}, N, op, ret, f, x...) where {shmem_length}
     shared_mem = MtlThreadGroupArray(eltype(ret), shmem_length)
     i = thread_position_in_grid().x
     ti = thread_position_in_threadgroup().x
-
-    @inbounds shared_mem[ti] = init
+    # Only the first `nv` slots hold a value, the tree skips the rest.
+    nv = min(shmem_length,
+        N - (threadgroup_position_in_grid().x - 1) * shmem_length)
 
     if i <= N
         tmp = @inline f(i, x...)
@@ -356,13 +357,13 @@ function _parallel_reduce_metal(
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    if ti <= shmem_length - tn
+    if ti + tn <= nv
         @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
     end
     while tn > 1
         tn >>= 1
         threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-        if ti <= tn
+        if ti <= tn && ti + tn <= nv
             @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
         end
     end
@@ -377,36 +378,38 @@ function _reduce_kernel_metal(
         ::Val{shmem_length}, N, op, red, init, ret) where {shmem_length}
     shared_mem = MtlThreadGroupArray(eltype(ret), shmem_length)
     i = thread_position_in_grid().x
-    ii = i
-    tmp = init
-    for ii in i:shmem_length:N
-        tmp = op(tmp, @inbounds red[ii])
+    nv = min(shmem_length, N)
+    if i <= N
+        tmp = @inbounds red[i]
+        for ii in (i + shmem_length):shmem_length:N
+            tmp = op(tmp, @inbounds red[ii])
+        end
+        @inbounds shared_mem[i] = tmp
     end
-    @inbounds shared_mem[i] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-    if i <= shmem_length - tn
+    if i + tn <= nv
         @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
     end
     while tn > 1
         tn >>= 1
         threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-        if i <= tn
+        if i <= tn && i + tn <= nv
             @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
         end
     end
 
     if (i == 1)
-        @inbounds ret[1] = shared_mem[1]
+        @inbounds ret[1] = op(init, shared_mem[1])
     end
     return nothing
 end
 
-function _parallel_reduce_metal_MN((M, N), op, ret, init, f, x...)
+function _parallel_reduce_metal_MN((M, N), op, ret, f, x...)
     shared_mem = MtlThreadGroupArray(eltype(ret), (16, 16))
     i = thread_position_in_grid().x
     j = thread_position_in_grid().y
@@ -415,22 +418,30 @@ function _parallel_reduce_metal_MN((M, N), op, ret, init, f, x...)
     bi = threadgroup_position_in_grid().x
     bj = threadgroup_position_in_grid().y
 
-    @inbounds shared_mem[ti, tj] = init
+    # Only `mv` rows and `nv` columns hold a value, the tree skips the rest.
+    mv = min(16, M - (bi - 1) * 16) % UInt32
+    nv = min(16, N - (bj - 1) * 16) % UInt32
 
     if (i <= M && j <= N)
         tmp = @inline f(i, j, x...)
         @inbounds shared_mem[ti, tj] = tmp
     end
 
-    for n in (8, 4, 2, 1)
+    for n in UInt32.((8, 4, 2, 1))
         threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-        if (ti <= n && tj <= n)
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj])
+        if ti <= min(n, mv) && tj <= min(n, nv)
+            if ti + n <= mv && tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj + n])
+            end
+            if tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti, tj + n])
+            end
+            if ti + n <= mv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj])
+            end
         end
     end
 
@@ -445,26 +456,37 @@ function _reduce_kernel_metal_MN((M, N), op, red, init, ret)
     i = thread_position_in_threadgroup().x
     j = thread_position_in_threadgroup().y
 
-    tmp = init
-    for ci in CartesianIndices((i:16:M, j:16:N))
-        tmp = op(tmp, @inbounds red[ci])
+    mv = min(16, M) % UInt32
+    nv = min(16, N) % UInt32
+    if i <= M && j <= N
+        tmp = @inbounds red[i, j]
+        for ci in CartesianIndices((i:16:M, j:16:N))
+            ci == CartesianIndex(i, j) && continue
+            tmp = op(tmp, @inbounds red[ci])
+        end
+        @inbounds shared_mem[i, j] = tmp
     end
-    @inbounds shared_mem[i, j] = tmp
 
-    for n in (8, 4, 2, 1)
+    for n in UInt32.((8, 4, 2, 1))
         threadgroup_barrier(Metal.MemoryFlagThreadGroup)
-        if i <= n && j <= n
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j])
+        if i <= min(n, mv) && j <= min(n, nv)
+            if i + n <= mv && j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j + n])
+            end
+            if j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i, j + n])
+            end
+            if i + n <= mv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j])
+            end
         end
     end
 
     if (i == 1 && j == 1)
-        @inbounds ret[1] = shared_mem[i, j]
+        @inbounds ret[1] = op(init, shared_mem[i, j])
     end
     return nothing
 end

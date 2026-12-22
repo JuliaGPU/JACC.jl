@@ -59,7 +59,8 @@ end
     # The block and grid reduction kernels launched directly, at block sizes
     # that are and are not powers of two. parallel_reduce takes its block size
     # from the kernel's launch configuration, which need not be a power of
-    # two, and the tree inside a block has to count every entry either way.
+    # two, and the tree inside a block has to count every entry either way,
+    # and the initial value once.
     ext = Base.get_extension(JACC, :CUDAExt)
     block_reduce = ext._parallel_reduce_cuda
     grid_reduce = ext._reduce_kernel_cuda
@@ -71,10 +72,10 @@ end
         tmp = CUDA.zeros(Int, blocks)
         ret = CUDA.zeros(Int, 1)
         CUDA.@cuda threads=threads blocks=blocks shmem=shmem block_reduce(
-            N, +, tmp, 0, one_per_item)
+            N, +, tmp, one_per_item)
         CUDA.@cuda threads=threads blocks=1 shmem=shmem grid_reduce(
-            blocks, +, tmp, 0, ret)
-        @test Base.Array(ret)[1] == N
+            blocks, +, tmp, 1, ret)
+        @test Base.Array(ret)[1] == N + 1
     end
 end
 

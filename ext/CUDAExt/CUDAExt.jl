@@ -349,8 +349,8 @@ function JACC.reduce_workspace(::CUDATag, tmp::CUDA.CuArray{T},
     CUDAReduceWorkspace{T, JACC.Unmanaged}(tmp, init)
 end
 
-# Ensure the partial-results buffer is sized for this launch. `init` is seeded
-# directly inside the kernels (passed as an argument), so no `fill!` is needed
+# Ensure the partial-results buffer is sized for this launch. Every block
+# writes its slot before the last kernel reads it, so no `fill!` is needed
 # here — the reduce is a pure sequence of async kernel launches on the stream.
 @inline function _init!(
         wk::CUDAReduceWorkspace{T, JACC.Managed}, blocks, init) where {T}
@@ -376,7 +376,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
     op = reducer.op
     init = reducer.init
 
-    kargs1 = _kernel_args(N, op, wk.ret, init, f, x...)
+    kargs1 = _kernel_args(N, op, wk.ret, f, x...)
     kernel1,
     maxThreads_1 = _kernel_maxthreads(_parallel_reduce_cuda, kargs1,
         _make_kname(name, "block_reduce"))
@@ -389,15 +389,14 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
     threads = min(maxThreads_1, maxThreads_2, 512)
     shmem_size = threads * sizeof(init)
     # Launch enough blocks to fill all SMs once. If N is small, launch no more
-    # threads than the number of elements. Launch at least one block, so that
-    # N = 0 still writes init to the result.
+    # threads than the number of elements, but at least one block.
     blocks = max(1, min(cld(N, threads),
         CUDA.active_blocks(kernel1.fun, threads; shmem = shmem_size) *
         attribute(device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)))
 
     _init!(wk, blocks, init)
 
-    kargs = _kernel_args(N, op, wk.tmp, init, f, x...)
+    kargs = _kernel_args(N, op, wk.tmp, f, x...)
     kernel1(kargs...; threads = threads, blocks = blocks,
         shmem = shmem_size, stream = reducer.stream)
 
@@ -439,7 +438,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{CUDABackend},
     wk = reducer.workspace
     _init!(wk, blocks, init)
 
-    kargs1 = _kernel_args((M, N), op, wk.tmp, init, f, x...)
+    kargs1 = _kernel_args((M, N), op, wk.tmp, f, x...)
     kernel1 = _make_kernel(_parallel_reduce_cuda_MN, kargs1,
         _make_kname(name, "block_reduce"))
     kernel1(kargs1...; threads = threads, blocks = blocks, shmem = shmem_size,
@@ -469,11 +468,11 @@ function JACC.parallel_reduce(
     Nblocks = cld(N, Nthreads)
     blocks = (Mblocks, Nblocks)
     shmem_size = 16 * 16 * sizeof(init)
-    # no fill! — `init` is seeded inside the kernels; every block writes its slot
+    # no fill! needed, every block writes its slot
     ret = CUDA.CuArray{typeof(init)}(undef, (Mblocks, Nblocks))
     rret = CUDA.CuArray([init])
 
-    kargs1 = _kernel_args((M, N), op, ret, init, f, x...)
+    kargs1 = _kernel_args((M, N), op, ret, f, x...)
     kernel1 = _make_kernel(_parallel_reduce_cuda_MN, kargs1,
         _make_kname(name, "block_reduce"))
     kernel1(kargs1...; threads = threads, blocks = blocks, shmem = shmem_size)
@@ -522,32 +521,37 @@ end
     return nothing
 end
 
-function _parallel_reduce_cuda(N, op, ret, init, f, x...)
+function _parallel_reduce_cuda(N, op, ret, f, x...)
     shmem_length = blockDim().x
     shared_mem = CuDynamicSharedArray(eltype(ret), shmem_length)
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     ti = threadIdx().x
+    # Only the first `nv` slots hold a value, the tree skips the rest.
+    nv = min(shmem_length, N - (blockIdx().x - 1) * shmem_length)
 
     # Each thread accumulates elements in a register before the tree reduction.
-    tmp::eltype(ret) = init
-    while i <= N
-        tmp = op(tmp, @inline f(i, x...))
+    if i <= N
+        tmp::eltype(ret) = @inline f(i, x...)
         i += gridDim().x * blockDim().x
+        while i <= N
+            tmp = op(tmp, @inline f(i, x...))
+            i += gridDim().x * blockDim().x
+        end
+        @inbounds shared_mem[ti] = tmp
     end
-    @inbounds shared_mem[ti] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     sync_threads()
-    if ti <= shmem_length - tn
+    if ti + tn <= nv
         @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
     end
     while tn > 1
         tn >>= 1
         sync_threads()
-        if ti <= tn
+        if ti <= tn && ti + tn <= nv
             @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
         end
     end
@@ -562,36 +566,38 @@ function _reduce_kernel_cuda(N, op, red, init, ret)
     shmem_length = blockDim().x
     shared_mem = CuDynamicSharedArray(eltype(ret), shmem_length)
     i = threadIdx().x
-    ii = i
-    tmp = init
-    for ii in i:shmem_length:N
-        tmp = op(tmp, @inbounds red[ii])
+    nv = min(shmem_length, N)
+    if i <= N
+        tmp = @inbounds red[i]
+        for ii in (i + shmem_length):shmem_length:N
+            tmp = op(tmp, @inbounds red[ii])
+        end
+        @inbounds shared_mem[i] = tmp
     end
-    @inbounds shared_mem[i] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     sync_threads()
-    if i <= shmem_length - tn
+    if i + tn <= nv
         @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
     end
     while tn > 1
         tn >>= 1
         sync_threads()
-        if i <= tn
+        if i <= tn && i + tn <= nv
             @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
         end
     end
 
     if i == 1
-        @inbounds ret[1] = shared_mem[1]
+        @inbounds ret[1] = op(init, shared_mem[1])
     end
     return nothing
 end
 
-function _parallel_reduce_cuda_MN((M, N), op, ret, init, f, x...)
+function _parallel_reduce_cuda_MN((M, N), op, ret, f, x...)
     shared_mem = CuDynamicSharedArray(eltype(ret), (16, 16))
     i = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     j = (blockIdx().y - 1) * blockDim().y + threadIdx().y
@@ -600,22 +606,30 @@ function _parallel_reduce_cuda_MN((M, N), op, ret, init, f, x...)
     bi = blockIdx().x
     bj = blockIdx().y
 
-    @inbounds shared_mem[ti, tj] = init
+    # Only `mv` rows and `nv` columns hold a value, the tree skips the rest.
+    mv = min(16, M - (bi - 1) * 16) % Int32
+    nv = min(16, N - (bj - 1) * 16) % Int32
 
     if (i <= M && j <= N)
         tmp = @inline f(i, j, x...)
         @inbounds shared_mem[ti, tj] = tmp
     end
 
-    for n in (8, 4, 2, 1)
+    for n in Int32.((8, 4, 2, 1))
         sync_threads()
-        if (ti <= n && tj <= n)
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj])
+        if ti <= min(n, mv) && tj <= min(n, nv)
+            if ti + n <= mv && tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj + n])
+            end
+            if tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti, tj + n])
+            end
+            if ti + n <= mv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj])
+            end
         end
     end
 
@@ -630,26 +644,37 @@ function _reduce_kernel_cuda_MN((M, N), op, red, init, ret)
     i = threadIdx().x
     j = threadIdx().y
 
-    tmp = init
-    for ci in CartesianIndices((i:16:M, j:16:N))
-        tmp = op(tmp, @inbounds red[ci])
+    mv = min(16, M) % Int32
+    nv = min(16, N) % Int32
+    if i <= M && j <= N
+        tmp = @inbounds red[i, j]
+        for ci in CartesianIndices((i:16:M, j:16:N))
+            ci == CartesianIndex(i, j) && continue
+            tmp = op(tmp, @inbounds red[ci])
+        end
+        @inbounds shared_mem[i, j] = tmp
     end
-    @inbounds shared_mem[i, j] = tmp
 
-    for n in (8, 4, 2, 1)
+    for n in Int32.((8, 4, 2, 1))
         sync_threads()
-        if i <= n && j <= n
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j])
+        if i <= min(n, mv) && j <= min(n, nv)
+            if i + n <= mv && j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j + n])
+            end
+            if j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i, j + n])
+            end
+            if i + n <= mv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j])
+            end
         end
     end
 
     if (i == 1 && j == 1)
-        @inbounds ret[1] = shared_mem[i, j]
+        @inbounds ret[1] = op(init, shared_mem[i, j])
     end
     return nothing
 end
