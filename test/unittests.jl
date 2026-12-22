@@ -338,6 +338,24 @@ end
     end
 end
 
+@testset "reduce-init" begin
+    init = FloatType(1)
+    for dims in (1, 4, 600, 1_000_003,
+        (1, 1), (3, 5), (17, 33), (300, 301), (3, 4, 5))
+        a = JACC.ones(FloatType, dims...)
+        expected = prod(dims) + 1
+        @test JACC.parallel_reduce(a; init = init) == expected
+        @test JACC.parallel_reduce(*, a; init = FloatType(2)) == 2
+        res = JACC.parallel_reduce(JACC.launch_spec(), a; init = init)
+        @test JACC.to_host(res)[] == expected
+        reducer = JACC.reducer(; range = dims, op = +, init = init)
+        reducer(a)
+        @test JACC.get_result(reducer) == expected
+        reducer(a)
+        @test JACC.get_result(reducer) == expected
+    end
+end
+
 @testset "reduce-empty" begin
     a = JACC.ones(FloatType, 4)
     @test JACC.parallel_reduce(0, (i, a) -> a[i], a) == 0

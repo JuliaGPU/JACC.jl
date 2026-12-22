@@ -165,7 +165,7 @@ x_sum4 = 10.0f0
 In summary:
 - `JACC.@parallel_for range=kernel_range kernel_function(args...)` requires a range and a kernel function with arguments.
 
-- `JACC.@parallel_reduce range=kernel_range op=operator init=initial_value kernel_function(args...)` requires a range, an operator (+,*,min,max), an initial value, and a kernel function with arguments.
+- `JACC.@parallel_reduce range=kernel_range op=operator init=initial_value kernel_function(args...)` requires a range, an operator (+,*,min,max), an initial value, and a kernel function with arguments. The initial value is combined with the result once, on every back end, so it can be any value.
 
 Convenience functions for common reduction operations:
 

@@ -111,8 +111,9 @@ end
     return nothing
 end
 
-@inline function _chunk_reduce!(reducer::JACC.ParallelReduce{ThreadsBackend},
-        N::Integer, f, x...)
+@inline function _chunk_reduce!(
+        reducer::JACC.ParallelReduce{ThreadsBackend, T},
+        N::Integer, f, x...) where {T}
     wk = reducer.workspace
     op = reducer.op
     nchunks = Threads.nthreads()
@@ -120,14 +121,14 @@ end
     nchunks = length(chunks)
     Polyester.@batch for n in 1:nchunks
         @inbounds begin
-            tp = reducer.init
-            for i in chunks[n]
+            tp = convert(T, f(first(chunks[n]), x...))
+            for i in Iterators.drop(chunks[n], 1)
                 tp = op(tp, f(i, x...))
             end
             wk.tmp[n] = tp
         end
     end
-    wk.ret[] = reduce(op, @view wk.tmp[1:nchunks])
+    wk.ret[] = op(reducer.init, reduce(op, @view wk.tmp[1:nchunks]))
     return nothing
 end
 
@@ -165,8 +166,9 @@ end
     return nothing
 end
 
-@inline function _chunk_reduce!(reducer::JACC.ParallelReduce{ThreadsBackend},
-        (M, N)::NTuple{2, Integer}, f, x...)
+@inline function _chunk_reduce!(
+        reducer::JACC.ParallelReduce{ThreadsBackend, T},
+        (M, N)::NTuple{2, Integer}, f, x...) where {T}
     wk = reducer.workspace
     op = reducer.op
     ids = CartesianIndices((1:M, 1:N))
@@ -175,14 +177,15 @@ end
     nchunks = length(chunks)
     Polyester.@batch for n in 1:nchunks
         @inbounds begin
-            tp = reducer.init
-            for ij in chunks[n]
+            ij1 = first(chunks[n])
+            tp = convert(T, f(ij1[1], ij1[2], x...))
+            for ij in Iterators.drop(chunks[n], 1)
                 tp = op(tp, f(ij[1], ij[2], x...))
             end
             wk.tmp[n] = tp
         end
     end
-    wk.ret[] = reduce(op, @view wk.tmp[1:nchunks])
+    wk.ret[] = op(reducer.init, reduce(op, @view wk.tmp[1:nchunks]))
     return nothing
 end
 

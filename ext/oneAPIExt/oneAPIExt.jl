@@ -233,7 +233,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
     init = reducer.init
 
     kernel1 = _make_kernel(_make_kname(name, "block_reduce"),
-        _parallel_reduce_oneapi, Val(256), N, op, wk.ret, init, f, x...)
+        _parallel_reduce_oneapi, Val(256), N, op, wk.ret, f, x...)
 
     kernel2 = _make_kernel(_make_kname(name, "grid_reduce"),
         _reduce_kernel_oneapi, Val(256), 1, op, wk.ret, init, wk.ret)
@@ -244,7 +244,7 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
 
     _init!(wk, blocks, init)
 
-    kernel1(Val(threads), N, op, wk.tmp, init, f, x...; items = threads,
+    kernel1(Val(threads), N, op, wk.tmp, f, x...; items = threads,
         groups = blocks, queue = reducer.stream)
     kernel2(Val(threads), blocks, op, wk.tmp, init, wk.ret; items = threads,
         groups = 1, queue = reducer.stream)
@@ -261,7 +261,7 @@ function JACC.parallel_reduce(
         name = nothing) where {F, NV, OP}
     ret_inst = oneAPI.oneArray{typeof(init)}(undef, 0)
     kernel1 = _make_kernel(_make_kname(name, "block_reduce"),
-        _parallel_reduce_oneapi, Val(256), N, op, ret_inst, init, f, x...)
+        _parallel_reduce_oneapi, Val(256), N, op, ret_inst, f, x...)
 
     rret = oneAPI.oneArray([init])
     kernel2 = _make_kernel(_make_kname(name, "grid_reduce"),
@@ -273,7 +273,7 @@ function JACC.parallel_reduce(
     ret = oneAPI.oneArray{typeof(init)}(undef, groups)
 
     kernel1(
-        Val(items), N, op, ret, init, f, x...; items = items, groups = groups)
+        Val(items), N, op, ret, f, x...; items = items, groups = groups)
 
     kernel2(Val(items), groups, op, ret, init, rret; items = items, groups = 1)
     oneAPI.synchronize()
@@ -298,9 +298,9 @@ function JACC._parallel_reduce!(reducer::JACC.ParallelReduce{oneAPIBackend},
     _init!(wk, blocks, init)
 
     kernel1 = _make_kernel(_make_kname(name, "block_reduce"),
-        _parallel_reduce_oneapi_MN, (M, N), op, wk.tmp, init, f, x...)
+        _parallel_reduce_oneapi_MN, (M, N), op, wk.tmp, f, x...)
     kernel1(
-        (M, N), op, wk.tmp, init, f, x...; items = threads, groups = blocks,
+        (M, N), op, wk.tmp, f, x...; items = threads, groups = blocks,
         queue = reducer.stream)
 
     kernel2 = _make_kernel(_make_kname(name, "grid_reduce"),
@@ -328,8 +328,8 @@ function JACC.parallel_reduce(f::F, ::oneAPITag, (M, N)::NTuple{2, Integer},
     rret = oneAPI.oneArray([init])
 
     kernel1 = _make_kernel(_make_kname(name, "block_reduce"),
-        _parallel_reduce_oneapi_MN, (M, N), op, ret, init, f, x...)
-    kernel1((M, N), op, ret, init, f, x...; items = items, groups = groups)
+        _parallel_reduce_oneapi_MN, (M, N), op, ret, f, x...)
+    kernel1((M, N), op, ret, f, x...; items = items, groups = groups)
 
     kernel2 = _make_kernel(_make_kname(name, "grid_reduce"),
         _reduce_kernel_oneapi_MN, groups, op, ret, init, rret)
@@ -374,11 +374,12 @@ end
 end
 
 function _parallel_reduce_oneapi(
-        ::Val{shmem_length}, N, op, ret, init, f, x...) where {shmem_length}
+        ::Val{shmem_length}, N, op, ret, f, x...) where {shmem_length}
     shared_mem = oneLocalArray(eltype(ret), shmem_length)
     i = get_global_id()
     ti = get_local_id()
-    @inbounds shared_mem[ti] = init
+    # Only the first `nv` slots hold a value, the tree skips the rest.
+    nv = min(shmem_length, N - (get_group_id() - 1) * shmem_length)
 
     if i <= N
         tmp = @inline f(i, x...)
@@ -390,13 +391,13 @@ function _parallel_reduce_oneapi(
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     barrier(oneAPI.LOCAL_MEM_FENCE)
-    if ti <= shmem_length - tn
+    if ti + tn <= nv
         @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
     end
     while tn > 1
         tn >>= 1
         barrier(oneAPI.LOCAL_MEM_FENCE)
-        if ti <= tn
+        if ti <= tn && ti + tn <= nv
             @inbounds shared_mem[ti] = op(shared_mem[ti], shared_mem[ti + tn])
         end
     end
@@ -411,36 +412,38 @@ function _reduce_kernel_oneapi(
         ::Val{shmem_length}, N, op, red, init, ret) where {shmem_length}
     shared_mem = oneLocalArray(eltype(ret), shmem_length)
     i = get_global_id()
-    ii = i
-    tmp = init
-    for ii in i:shmem_length:N
-        tmp = op(tmp, @inbounds red[ii])
+    nv = min(shmem_length, N)
+    if i <= N
+        tmp = @inbounds red[i]
+        for ii in (i + shmem_length):shmem_length:N
+            tmp = op(tmp, @inbounds red[ii])
+        end
+        @inbounds shared_mem[i] = tmp
     end
-    @inbounds shared_mem[i] = tmp
 
     # Tree reduction over the block. `tn` starts at the largest power of two
     # not above the block size; the entries past it are folded into the front
     # first, so a block size that is not a power of two loses nothing.
     tn = one(shmem_length) << JACC.ilog2(shmem_length)
     barrier(oneAPI.LOCAL_MEM_FENCE)
-    if i <= shmem_length - tn
+    if i + tn <= nv
         @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
     end
     while tn > 1
         tn >>= 1
         barrier(oneAPI.LOCAL_MEM_FENCE)
-        if i <= tn
+        if i <= tn && i + tn <= nv
             @inbounds shared_mem[i] = op(shared_mem[i], shared_mem[i + tn])
         end
     end
 
     if (i == 1)
-        @inbounds ret[1] = shared_mem[1]
+        @inbounds ret[1] = op(init, shared_mem[1])
     end
     return nothing
 end
 
-function _parallel_reduce_oneapi_MN((M, N), op, ret, init, f, x...)
+function _parallel_reduce_oneapi_MN((M, N), op, ret, f, x...)
     shared_mem = oneLocalArray(eltype(ret), (16, 16))
     i = get_global_id(1)
     j = get_global_id(2)
@@ -449,7 +452,9 @@ function _parallel_reduce_oneapi_MN((M, N), op, ret, init, f, x...)
     bi = get_group_id(1)
     bj = get_group_id(2)
 
-    @inbounds shared_mem[ti, tj] = init
+    # Only `mv` rows and `nv` columns hold a value, the tree skips the rest.
+    mv = min(16, M - (bi - 1) * 16)
+    nv = min(16, N - (bj - 1) * 16)
 
     if (i <= M && j <= N)
         tmp = @inline f(i, j, x...)
@@ -458,13 +463,19 @@ function _parallel_reduce_oneapi_MN((M, N), op, ret, init, f, x...)
 
     for n in (8, 4, 2, 1)
         oneAPI.barrier(oneAPI.LOCAL_MEM_FENCE)
-        if (ti <= n && tj <= n)
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti, tj + n])
-            @inbounds shared_mem[ti, tj] = op(
-                shared_mem[ti, tj], shared_mem[ti + n, tj])
+        if ti <= min(n, mv) && tj <= min(n, nv)
+            if ti + n <= mv && tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj + n])
+            end
+            if tj + n <= nv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti, tj + n])
+            end
+            if ti + n <= mv
+                @inbounds shared_mem[ti, tj] = op(
+                    shared_mem[ti, tj], shared_mem[ti + n, tj])
+            end
         end
     end
 
@@ -479,26 +490,37 @@ function _reduce_kernel_oneapi_MN((M, N), op, red, init, ret)
     i = get_local_id(1)
     j = get_local_id(2)
 
-    tmp = init
-    for ci in CartesianIndices((i:16:M, j:16:N))
-        tmp = op(tmp, @inbounds red[ci])
+    mv = min(16, M)
+    nv = min(16, N)
+    if i <= M && j <= N
+        tmp = @inbounds red[i, j]
+        for ci in CartesianIndices((i:16:M, j:16:N))
+            ci == CartesianIndex(i, j) && continue
+            tmp = op(tmp, @inbounds red[ci])
+        end
+        @inbounds shared_mem[i, j] = tmp
     end
-    @inbounds shared_mem[i, j] = tmp
 
     for n in (8, 4, 2, 1)
         barrier(oneAPI.LOCAL_MEM_FENCE)
-        if i <= n && j <= n
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i, j + n])
-            @inbounds shared_mem[i, j] = op(
-                shared_mem[i, j], shared_mem[i + n, j])
+        if i <= min(n, mv) && j <= min(n, nv)
+            if i + n <= mv && j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j + n])
+            end
+            if j + n <= nv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i, j + n])
+            end
+            if i + n <= mv
+                @inbounds shared_mem[i, j] = op(
+                    shared_mem[i, j], shared_mem[i + n, j])
+            end
         end
     end
 
     if (i == 1 && j == 1)
-        @inbounds ret[1] = shared_mem[i, j]
+        @inbounds ret[1] = op(init, shared_mem[i, j])
     end
     return nothing
 end
