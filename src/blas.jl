@@ -11,6 +11,10 @@ function _dot(i, x, y)
     return @inbounds x[i] * y[i]
 end
 
+function _dotc(i, x, y)
+    return @inbounds conj(x[i]) * y[i]
+end
+
 function _scal(i, alpha, x)
     @inbounds x[i] = alpha * x[i]
 end
@@ -146,6 +150,12 @@ end
 
 function dot(n::I, x, y) where {I <: Integer}
     JACC.parallel_reduce(n, _dot, x, y)
+end
+
+# Complex dot product with x conjugated
+function dotc(n::I, x, y) where {I <: Integer}
+    init = zero(promote_type(eltype(x), eltype(y)))
+    JACC.parallel_reduce(n, _dotc, x, y; init = init)
 end
 
 function scal(n::I, alpha, x) where {I <: Integer}
