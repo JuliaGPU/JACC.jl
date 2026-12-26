@@ -809,6 +809,12 @@ end
         @test JACC.to_host(xd)≈h[1] .* [1.0, 2.0] .+ h[3] .* [3.0, 4.0] rtol=tol
         @test JACC.to_host(yd)≈h[2] .* [1.0, 2.0] .+ h[4] .* [3.0, 4.0] rtol=tol
     end
+
+    # dotc conjugates x, like LinearAlgebra.dot
+    xc = complex.(range(-1.0, 1.0; length = 1_000), 0.5)
+    yc = complex.(1.0, range(2.0, -2.0; length = 1_000))
+    @test JACC.BLAS.dotc(1_000, JACC.array(xc), JACC.array(yc))≈
+          LinearAlgebra.dot(xc, yc) rtol=tol
 end
 
 @testset "Add-2D" begin
