@@ -10,6 +10,7 @@ end
     N = 10
     x = JACC.zeros(Float32, N)
     @test typeof(x) == MtlArray{Float32, 1, Metal.DefaultStorageMode}
+    @test typeof(x) == typeof(MtlArray(zeros(Float32, N)))
     @test eltype(x) == Float32
 end
 
@@ -27,6 +28,8 @@ end
     N = 10
     h = ones(Float32, N)
     x = JACC.array(h)
+    @test x isa MtlVector{Float32}
+    @test typeof(x) == typeof(MtlArray(h))
     @test typeof(x) == MtlArray{Float32, 1, Metal.DefaultStorageMode}
     @test JACC.array(x) === x
     @test JACC.array(JACC.default_backend_type(), x) === x
@@ -57,7 +60,8 @@ end
     @test_throws ArgumentError JACC.array(h)
     @suppress JACC.set_backend("Metal"; storage = 1)
     @test_throws ArgumentError JACC.array(h)
-    @suppress JACC.set_backend("Metal"; storage = :private)
+    @suppress JACC.set_backend("Metal"; storage = "")
+    @test typeof(JACC.array(h)) == typeof(MtlArray(h))
 end
 
 struct Vec16
@@ -113,6 +117,14 @@ end
     y = JACC.array(fill(blank, 64, 40, 3))
     JACC.parallel_for(JACC.launch_spec(), (64, 40, 3), fill_3d, y, x)
     @test matches(JACC.to_host(y), expected)
+end
+
+@testset "parallel_for_3d_launchspec_single_launch" begin
+    a = JACC.zeros(Int32, 8, 7, 5)
+    JACC.parallel_for(JACC.launch_spec(), (8, 7, 5), a) do i, j, k, a
+        @inbounds a[i, j, k] += Int32(1)
+    end
+    @test all(==(Int32(1)), JACC.to_host(a))
 end
 
 include("preferences.jl")
