@@ -125,21 +125,21 @@ end
     JACC.parallel_for(spec, 1000, sizes) do i, sizes
         @inbounds sizes[i] = AMDGPU.workgroupDim().x
     end
-    @test maximum(Array(sizes)) <= 64
+    @test all(x -> 1 <= x <= 64, Array(sizes))
     spec = JACC.launch_spec(; maxthreads = 64)
     sizes = JACC.zeros(Int, 100, 100)
     JACC.parallel_for(spec, (100, 100), sizes) do i, j, sizes
         dims = AMDGPU.workgroupDim()
         @inbounds sizes[i, j] = dims.x * dims.y
     end
-    @test maximum(Array(sizes)) <= 64
+    @test all(x -> 1 <= x <= 64, Array(sizes))
     spec = JACC.launch_spec(; maxthreads = 64)
     sizes = JACC.zeros(Int, 20, 20, 20)
     JACC.parallel_for(spec, (20, 20, 20), sizes) do i, j, k, sizes
         dims = AMDGPU.workgroupDim()
         @inbounds sizes[i, j, k] = dims.x * dims.y * dims.z
     end
-    @test maximum(Array(sizes)) <= 64
+    @test all(x -> 1 <= x <= 64, Array(sizes))
     spec = JACC.launch_spec(; maxthreads = 64, threads = 128)
     @test_throws ArgumentError JACC.parallel_for(
         spec, 1000, (i, a) -> nothing, a)
